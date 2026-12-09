@@ -175,6 +175,15 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
         y = sample.y;
     }
 
+    if (!camera && atomic_load(&rss_open)) {
+        if (p4_rss_touch(x, y, sample.pressed)) {
+            rss_open = false;
+            p4_rss_close();
+            show_page(page + 2);
+        }
+        return true;
+    }
+
     static bool down, captured;
     static int start_x, start_y;
     static bool moved;
@@ -194,12 +203,6 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
                 if (mu_has_point(&hitbox, start_x, start_y)) {
                     show_page(page + 1);
                 }
-            } else if (rss_open) {
-                if (p4_rss_click(start_x, start_y)) {
-                    rss_open = false;
-                    p4_rss_close();
-                    show_page(page + 2);
-                }
             } else if (settings_open) {
                 if (p4_settings_close_hit(start_x, start_y)) {
                     settings_open = false;
@@ -211,7 +214,7 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
                 p4_standby_request();
             } else if (mu_has_point(&rss_tile, start_x, start_y)) {
                 rss_open = true;
-                p4_rss_open(font);
+                p4_rss_open();
                 ESP_LOGI("launcher", "Zero Wire opened");
             } else if (mu_has_point(&settings_tile, start_x, start_y)) {
                 settings_open = true;

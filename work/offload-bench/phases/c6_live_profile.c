@@ -1,6 +1,7 @@
 #include <inttypes.h>
 #include <stdatomic.h>
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -31,7 +32,10 @@ static void report(void *unused)
         {WG_RX, "wg_rx_us"}, {WG_DECRYPT, "wg_decrypt_us"}, {WG_TX_AEAD, "wg_tx_us"},
         {LIVE_TCP, "lwip_tcp_us"}, {LIVE_CREDIT, "lwip_credit_us"}, {TCP_MBOX_FULL, "tcp_mbox_full"},
         {LIVE_APP_BYTES, "socket_bytes"}, {LIVE_WAIT, "tcp_timeout_us"}, {LIVE_READ, "tcp_read_wall_us"},
-        {LIVE_SDIO_WAIT, "sdio_credit_wait_us"},
+        {LIVE_SDIO_WAIT, "sdio_credit_wait_us"}, {LIVE_DMA_WAIT, "sdio_dma_wait_us"},
+        {WG_RAW_FALLBACK, "wg_raw_fallback_bytes"}, {WG_RAW_CHAIN_DROP, "wg_raw_chain_drop_bytes"},
+        {WG_PLAIN_POOL_FULL, "wg_plain_pool_full"}, {LIVE_TCP_AHEAD, "tcp_ahead_bytes"},
+        {LIVE_TCP_WND_CLOSED, "tcp_closed_window_segments"},
     };
     uint32_t last_wall = (uint32_t)esp_timer_get_time();
     uint32_t last_idle = ulTaskGetIdleRunTimeCounter();
@@ -47,6 +51,10 @@ static void report(void *unused)
         if (sum[LIVE_APP_BYTES] || sum[WG_AEAD_BYTES]) {
             ESP_LOGI("c6_live", "window_us=%" PRIu32 " idle_us=%" PRIu32 " clock_us=%" PRIi64,
                      wall - last_wall, idle - last_idle, esp_timer_get_time());
+            wifi_ap_record_t ap;
+            if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+                ESP_LOGI("c6_live", "wifi_rssi_dbm=%d", ap.rssi);
+            }
             for (size_t i = 0; i < sizeof(stages) / sizeof(stages[0]); ++i) {
                 enum vpn_stage stage = stages[i].stage;
                 ESP_LOGI("c6_live", "%s=%" PRIu32 " count=%" PRIu32, stages[i].name, sum[stage], count[stage]);

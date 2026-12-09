@@ -11,4 +11,7 @@ JPEG buffer, display scheduling, and DMA resources.
 
 `assets/hud_sans.ttf` is a renamed subset of upstream `fonts/jp_sans.ttf`
 (Noto Sans JP Regular). It contains printable ASCII for the HUD, launcher and settings.
-The original font license is in `assets/OFL.txt`.
+`assets/rss_regular.ttf` and `assets/rss_bold.ttf` are renamed subsets
+of the reference's Noto Sans JP fonts. They cover basic Latin, Latin-1,
+and the punctuation used by the Zero Wire feed. The original font license
+is in `assets/OFL.txt`.

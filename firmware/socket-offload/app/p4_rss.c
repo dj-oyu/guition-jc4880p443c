@@ -1,330 +1,691 @@
 #include "p4_rss.h"
 
-#include <ctype.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
-#include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "p4_panel.h"
-#include "p4_socket_transport.h"
+#include "zero_wire_feed.h"
 
-enum { ITEM_COUNT = 12, FEED_CAPACITY = 512 * 1024 };
-static const char feed_url[] = "https://radar.cloudflare.com/zero-wire/feed";
-static const mu_area_t previous_box = { 55, 378, 190, 432 };
-static const mu_area_t next_box = { 201, 378, 336, 432 };
-static const mu_area_t refresh_box = { 610, 378, 742, 432 };
-static const mu_area_t close_box = { 48, 35, 83, 68 };
+enum {
+    ROW_H = 47, LIST_TOP = 107, ROWS = 7, BODY_STEP = 23, BODY_LINE_MAX = 512,
+    ROTATE_S = 30, PAUSE_S = 90, REFRESH_S = 600, RETRY_S = 20, RETRY_MAX_S = 300,
+};
+static const mu_area_t article_window = { 14, 41, 470, 466 };
+static const mu_area_t list_window = { 482, 41, 785, 466 };
+static const mu_area_t list_rows = { 492, LIST_TOP, 754, LIST_TOP + ROWS * ROW_H - 1 };
+static const mu_area_t reader_window = { 32, 43, 767, 462 };
+static const mu_area_t reader_text = { 49, 130, 727, 442 };
+static const mu_area_t reader_close = { 42, 48, 73, 73 };
+static const mu_area_t home_button = { 9, 3, 81, 29 };
+static const mu_area_t refresh_button = { 550, 3, 655, 29 };
+static const mu_area_t auto_button = { 665, 3, 789, 29 };
+static const mu_area_t read_button = { 30, 402, 158, 436 };
+static const mu_area_t list_scroll = { 756, LIST_TOP, 776, LIST_TOP + ROWS * ROW_H - 1 };
+static const mu_area_t reader_scroll = { 732, 130, 754, 442 };
+static const mu_area_t progress_bar = { 24, 453, 460, 458 };
+enum { DIRTY_FULL = 1, DIRTY_LIST = 2, DIRTY_READER = 4, DIRTY_PROGRESS = 8 };
+enum { INK = 0x22223a, MUTED = 0x585b6e, PAPER = 0xfafafa, RULE = 0xd4d3d9, BLUE = 0x314e99 };
 
 typedef struct {
-    char title[220];
-    char summary[650];
-} article_t;
+    uint16_t offset, length;
+    char kind;
+} reader_line_t;
 
-static article_t articles[ITEM_COUNT];
-static article_t fetched[ITEM_COUNT];
-static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
-static _Atomic unsigned page;
-static _Atomic bool pending_fetch, dirty;
-static unsigned count, selected;
-static bool loading, failed;
-static mu_font_t font;
+static StaticSemaphore_t mutex_storage;
+static SemaphoreHandle_t mutex;
+static _Atomic unsigned generation;
+static _Atomic unsigned dirty;
+static _Atomic bool update_queued;
+static mu_font_t small_face, body_face, heading_face;
+static zero_wire_feed_t *feed;
+static unsigned selected, top;
+static bool loading, failed, auto_rotate = true;
+static int64_t fetch_at, rotate_at, progress_at;
+static unsigned retry_s;
+static struct {
+    bool open, ready;
+    unsigned scroll, lines;
+    zero_wire_article_t article;
+    char *text;
+    reader_line_t *layout;
+} reader;
+static struct {
+    bool down, dragged;
+    int x, y, scroll;
+} gesture;
 
-static void plain_text(char *out, size_t capacity, const char *p, const char *end)
+extern const uint8_t rss_regular_start[] asm("_binary_rss_regular_ttf_start");
+extern const uint8_t rss_regular_end[] asm("_binary_rss_regular_ttf_end");
+extern const uint8_t rss_bold_start[] asm("_binary_rss_bold_ttf_start");
+extern const uint8_t rss_bold_end[] asm("_binary_rss_bold_ttf_end");
+
+void p4_rss_init(mu_font_t fallback)
 {
-    static const struct { const char *entity; char ch; } entities[] = {
-        {"&amp;", '&'}, {"&quot;", '"'}, {"&apos;", '\''}, {"&lt;", '<'}, {"&gt;", '>'},
-        {"&nbsp;", ' '}, {"&#39;", '\''}, {"&#8217;", '\''}, {"&#8211;", '-'}, {"&#8212;", '-'},
-    };
-    size_t used = 0;
-    const char *cdata_end = NULL;
-    while (p < end && used + 1 < capacity) {
-        unsigned char ch = *p;
-        if (*p == '<' && end - p >= 9 && !memcmp(p, "<![CDATA[", 9)) {
-            p += 9;
-            cdata_end = strstr(p, "]]>");
-            continue;
-        }
-        if (p == cdata_end) {
-            p += 3;
-            cdata_end = NULL;
-            continue;
-        }
-        if (*p == '<') {
-            const char *close = memchr(p, '>', end - p);
-            if (close) {
-                p = close;
-                ch = ' ';
-            }
-        } else if (*p == '&') {
-            for (unsigned i = 0; i < sizeof(entities) / sizeof(entities[0]); ++i) {
-                size_t len = strlen(entities[i].entity);
-                if ((size_t)(end - p) >= len && !memcmp(p, entities[i].entity, len)) {
-                    p += len - 1;
-                    ch = entities[i].ch;
-                    break;
-                }
-            }
-        } else if ((unsigned char)*p >= 128) {
-            if (end - p >= 3 && (unsigned char)p[0] == 0xe2 && (unsigned char)p[1] == 0x80) {
-                const unsigned char cp = p[2];
-                ch = cp == 0x99 || cp == 0x98 ? '\'' : cp == 0x9c || cp == 0x9d ? '"' : '-';
-                p += 2;
-            } else {
-                ++p;
-                while (p < end && ((unsigned char)*p & 0xc0) == 0x80) {
-                    ++p;
-                }
-                continue;
-            }
-        }
-        if (isspace(ch)) {
-            if (used && out[used - 1] != ' ') {
-                out[used++] = ' ';
-            }
-        } else if (ch >= 32 && ch < 127) {
-            out[used++] = ch;
-        }
-        ++p;
-    }
-    if (used && out[used - 1] == ' ') {
-        --used;
-    }
-    out[used] = 0;
+    mutex = xSemaphoreCreateMutexStatic(&mutex_storage);
+    small_face = body_face = heading_face = fallback;
+    mu_font_add(rss_regular_start, rss_regular_end - rss_regular_start, 15, &small_face);
+    mu_font_add(rss_regular_start, rss_regular_end - rss_regular_start, 18, &body_face);
+    mu_font_add(rss_bold_start, rss_bold_end - rss_bold_start, 24, &heading_face);
 }
 
-static void extract(char *out, size_t capacity, const char *item, const char *end,
-                    const char *start, const char *close)
+static int64_t after_seconds(int64_t now, unsigned seconds)
 {
-    const char *begin = strstr(item, start);
-    if (begin && begin < end) {
-        begin += strlen(start);
-        const char *finish = strstr(begin, close);
-        if (finish && finish <= end) {
-            plain_text(out, capacity, begin, finish);
-            return;
-        }
-    }
-    out[0] = 0;
+    return now + (int64_t)seconds * 1000000;
 }
 
-static unsigned parse_feed(const char *xml)
+static unsigned maximum_scroll(unsigned entries, unsigned line_height, unsigned viewport)
 {
-    unsigned n = 0;
-    const char *item = xml;
-    while (n < ITEM_COUNT && (item = strstr(item, "<item>"))) {
-        const char *end = strstr(item, "</item>");
-        if (!end) {
-            break;
-        }
-        article_t *article = &fetched[n];
-        extract(article->title, sizeof(article->title), item, end, "<title>", "</title>");
-        extract(article->summary, sizeof(article->summary), item, end, "<description>", "</description>");
-        if (article->title[0]) {
-            ++n;
-        }
-        item = end + sizeof("</item>") - 1;
-    }
-    return n;
+    const unsigned height = entries * line_height;
+    return height > viewport ? height - viewport : 0;
 }
 
-static unsigned fetch(unsigned request)
+static void fill(const mu_dc_t *dc, int x, int y, int w, int h, uint32_t color)
 {
-    unsigned result = 0;
-    esp_transport_handle_t transport = p4_socket_transport_init(true);
-    if (!transport) {
-        return 0;
+    const mu_area_t rect = mu_rect(x, y, w, h);
+    mu_fill(dc, &rect, MU_RGB(color));
+}
+
+static void border(const mu_dc_t *dc, const mu_area_t *r, uint32_t color)
+{
+    mu_border(dc, r, 1, MU_RGB(color), MU_SIDE_ALL);
+}
+
+static void bezel(const mu_dc_t *dc, const mu_area_t *r, uint32_t a, uint32_t b)
+{
+    mu_fill_vgrad(dc, r, a, b);
+    border(dc, r, 0x55555f);
+    const mu_area_t inset = mu_rect(r->x1 + 1, r->y1 + 1, mu_w(r) - 2, mu_h(r) - 2);
+    mu_border(dc, &inset, 1, MU_RGB(0xffffff), MU_SIDE_LEFT | MU_SIDE_TOP);
+}
+
+static void text_at(const mu_dc_t *dc, int x, int y, mu_font_t face, uint32_t color, const char *text)
+{
+    mu_draw_text(dc, x, y, face, MU_RGB(color), text);
+}
+
+static void label_in(const mu_dc_t *dc, const mu_area_t *r, mu_font_t face, uint32_t color, const char *label)
+{
+    mu_dc_t local = *dc;
+    if (mu_intersect(&local.clip, &dc->clip, r)) {
+        const int x = r->x1 + (mu_w(r) - mu_text_width(face, label)) / 2;
+        text_at(&local, x < r->x1 ? r->x1 : x,
+                r->y1 + (mu_h(r) - mu_font_line_h(face)) / 2, face, color, label);
     }
-    const esp_http_client_config_t config = {
-        .url = feed_url, .transport = transport, .timeout_ms = 9000,
-        .buffer_size = 4096, .disable_auto_redirect = true, .user_agent = "GUITION-Zero-Wire/1.0",
-    };
-    esp_http_client_handle_t http = esp_http_client_init(&config);
-    if (http) {
-        esp_http_client_set_header(http, "Accept", "application/rss+xml");
-        esp_http_client_set_header(http, "Accept-Encoding", "identity");
-        if (esp_http_client_open(http, 0) == ESP_OK && esp_http_client_fetch_headers(http) >= 0 &&
-            esp_http_client_get_status_code(http) == 200) {
-            char *xml = heap_caps_malloc(FEED_CAPACITY + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-            if (xml) {
-                size_t used = 0;
-                const int64_t end = esp_timer_get_time() + 20000000;
-                while (used < FEED_CAPACITY && request == atomic_load(&page) && esp_timer_get_time() < end) {
-                    size_t room = FEED_CAPACITY - used;
-                    int size = esp_http_client_read(http, xml + used, room > 4096 ? 4096 : room);
-                    if (size <= 0) {
-                        break;
-                    }
-                    used += size;
-                }
-                xml[used] = 0;
-                result = parse_feed(xml);
-                free(xml);
-            }
+}
+
+static void button(const mu_dc_t *dc, const mu_area_t *r, const char *label, bool active)
+{
+    bezel(dc, r, active ? 0xfcfcfd : 0xeae9ee, active ? 0xc8c8d4 : 0xc9c8cf);
+    label_in(dc, r, small_face, active ? INK : MUTED, label);
+}
+
+static void window(const mu_dc_t *dc, const mu_area_t *r, const char *title)
+{
+    fill(dc, r->x1 + 4, r->y1 + 4, mu_w(r), mu_h(r), 0x414f7c);
+    bezel(dc, r, 0xe6e5e9, 0xc8c6ce);
+    for (int y = r->y1 + 5; y < r->y1 + 26; y += 3) {
+        mu_hline(dc, r->x1 + 6, r->x2 - 6, y, MU_RGB(0x99979f));
+        mu_hline(dc, r->x1 + 6, r->x2 - 6, y + 1, MU_RGB(0xfafafa));
+    }
+    const int width = mu_text_width(body_face, title) + 18;
+    const int room = mu_w(r) - 64;
+    const int title_w = width < room ? width : room;
+    const mu_area_t title_box = mu_rect(r->x1 + (mu_w(r) - title_w) / 2, r->y1 + 2, title_w, 27);
+    mu_fill(dc, &title_box, MU_RGB(0xdddddf));
+    label_in(dc, &title_box, body_face, INK, title);
+}
+
+static size_t next_char(const char *p, size_t end, size_t pos)
+{
+    do {
+        ++pos;
+    } while (pos < end && ((unsigned char)p[pos] & 0xc0) == 0x80);
+    return pos;
+}
+
+/* Break on spaces when possible, and preserve UTF-8 boundaries in long tokens. */
+static size_t wrap(const char *p, size_t end, char *line, size_t capacity, mu_font_t face, int width, bool last)
+{
+    const size_t cap = end < capacity - 4 ? end : capacity - 4;
+    size_t fit = mu_text_fit(face, p, cap, width);
+    if (!fit && end) {
+        fit = next_char(p, end, 0);
+    }
+    if (fit < end && p[fit] != ' ') {
+        size_t space = fit;
+        while (space && p[space] != ' ') {
+            --space;
         }
-        esp_http_client_cleanup(http);
+        if (space) {
+            fit = space;
+        }
     }
-    esp_transport_destroy(transport);
-    return result;
-}
-
-static void label(const mu_dc_t *dc, int x, int y, const char *text)
-{
-    mu_draw_text(dc, x, y, font, MU_RGB(0x252638), text);
-}
-
-static void block_text(const mu_dc_t *dc, int y, const char *text, unsigned lines)
-{
-    while (*text && lines--) {
-        char line[88];
-        unsigned length = 0, space = 0;
-        while (text[length] && length + 1 < sizeof(line)) {
-            if (text[length] == ' ') {
-                space = length;
-            }
-            line[length] = text[length];
-            line[length + 1] = 0;
-            if (mu_text_width(font, line) > 658) {
+    memcpy(line, p, fit);
+    line[fit] = 0;
+    if (last && fit < end) {
+        size_t suffix = fit;
+        do {
+            memcpy(line + suffix, "...", 4);
+            if (mu_text_width(face, line) <= width || !suffix) {
                 break;
             }
-            ++length;
+            do { --suffix; } while (suffix && ((unsigned char)p[suffix] & 0xc0) == 0x80);
+        } while (true);
+    }
+    return fit;
+}
+
+static int text_block(const mu_dc_t *dc, int x, int y, int width,
+                      unsigned lines, mu_font_t face, uint32_t color, const char *value)
+{
+    size_t rest = strlen(value);
+    while (rest && lines) {
+        char line[240];
+        const size_t n = wrap(value, rest, line, sizeof(line), face, width, --lines == 0);
+        text_at(dc, x, y, face, color, line);
+        y += mu_font_line_h(face) + 2;
+        value += n;
+        rest -= n;
+        while (rest && *value == ' ') {
+            ++value;
+            --rest;
         }
-        if (text[length] && space) {
-            length = space;
+    }
+    return y;
+}
+
+static uint32_t action_color(const char *action)
+{
+    static const struct { const char *action; uint32_t color; } colors[] = {
+        { "Prioritize patching", 0xba201e }, { "Update affected systems", 0xb24c13 },
+        { "Assess your exposure", 0xab2371 }, { "Review trust settings", 0x3547ac },
+    };
+    for (unsigned i = 0; i < sizeof(colors) / sizeof(colors[0]); ++i) {
+        if (!strcmp(action, colors[i].action)) {
+            return colors[i].color;
         }
-        if (!length) {
+    }
+    return 0x646477;
+}
+
+static void metadata(char *line, size_t size, const zero_wire_article_t *a)
+{
+    if (a->year) {
+        snprintf(line, size, "%04d-%02d-%02d%s%s", a->year, a->month, a->day,
+                 a->creator[0] ? "  /  " : "", a->creator);
+    } else {
+        snprintf(line, size, "%s", a->creator);
+    }
+}
+
+static void scrollbar(const mu_dc_t *dc, const mu_area_t *r, unsigned offset, unsigned max)
+{
+    const int arrow_h = 20;
+    const mu_area_t up = mu_rect(r->x1, r->y1, mu_w(r), arrow_h);
+    const mu_area_t down = mu_rect(r->x1, r->y2 - arrow_h + 1, mu_w(r), arrow_h);
+    mu_fill_vgrad(dc, r, 0xc1bed0, 0xdad9e4);
+    border(dc, r, 0x777480);
+    button(dc, &up, "", max != 0);
+    button(dc, &down, "", max != 0);
+    const int mid = (r->x1 + r->x2) / 2;
+    mu_triangle(dc, mid, up.y1 + 6, mid - 4, up.y1 + 12, mid + 4, up.y1 + 12, MU_RGB(INK));
+    mu_triangle(dc, mid, down.y1 + 13, mid - 4, down.y1 + 7, mid + 4, down.y1 + 7, MU_RGB(INK));
+    if (max) {
+        const int thumb_h = 34;
+        const int track = mu_h(r) - 2 * arrow_h - thumb_h;
+        const mu_area_t thumb = mu_rect(r->x1, r->y1 + arrow_h + (int)(offset * track / max),
+                                       mu_w(r), thumb_h);
+        bezel(dc, &thumb, 0xf3f2fa, 0xa7a5bd);
+        for (int i = 0; i < 3; ++i) {
+            const int y = thumb.y1 + 13 + 3 * i;
+            mu_hline(dc, r->x1 + 5, r->x2 - 5, y, MU_RGB(0x8b88a6));
+        }
+    }
+}
+
+static void draw_article(const mu_dc_t *dc, const zero_wire_article_t *a, unsigned total)
+{
+    window(dc, &article_window, "Zero Wire | Cloudflare Radar");
+    const mu_area_t paper = mu_rect(23, 76, 439, 371);
+    mu_fill(dc, &paper, MU_RGB(PAPER));
+    border(dc, &paper, 0x8b8994);
+    if (!a) {
+        text_at(dc, 37, 109, body_face, INK, loading ? "Loading articles..." : "Feed unavailable. Tap Refresh.");
+        return;
+    }
+    const char *action = a->action[0] ? a->action : "Advisory";
+    const mu_area_t badge = mu_rect(36, 91, mu_text_width(small_face, action) + 16, 23);
+    const uint32_t color = action_color(action);
+    mu_rrect(dc, &badge, 5, color, color);
+    label_in(dc, &badge, small_face, 0xffffff, action);
+    char date[92];
+    metadata(date, sizeof(date), a);
+    text_at(dc, 36, 122, small_face, MUTED, date);
+    const int headline_bottom = text_block(dc, 36, 149, 412, 4, heading_face, INK, a->title);
+    const int separator = headline_bottom + 6;
+    mu_hline(dc, 36, 447, separator, MU_RGB(RULE));
+    const int summary_y = separator + 11;
+    const int summary_lines = (391 - summary_y) / (mu_font_line_h(body_face) + 2);
+    if (summary_lines > 0) {
+        text_block(dc, 36, summary_y, 412, summary_lines, body_face, INK, a->summary);
+    }
+    button(dc, &read_button, "Read article", true);
+    char counter[44];
+    snprintf(counter, sizeof(counter), "%u / %u%s", selected + 1, total, failed ? "  (saved)" : "");
+    text_at(dc, 448 - mu_text_width(small_face, counter), 412, small_face, MUTED, counter);
+
+}
+
+static void draw_progress(const mu_dc_t *dc)
+{
+    const mu_area_t *rail = &progress_bar;
+    mu_fill(dc, rail, MU_RGB(0xb6b3c0));
+    if (rotate_at > 0 && auto_rotate && !reader.open) {
+        const int64_t left = rotate_at - esp_timer_get_time();
+        if (left <= (int64_t)ROTATE_S * 1000000) {
+            const int64_t elapsed = (int64_t)ROTATE_S * 1000000 - (left > 0 ? left : 0);
+            const int width = elapsed * mu_w(rail) / ((int64_t)ROTATE_S * 1000000);
+            if (width) {
+                fill(dc, rail->x1, rail->y1, width, mu_h(rail), BLUE);
+            }
+        }
+    }
+}
+
+static void draw_list_rows(const mu_dc_t *dc, unsigned total)
+{
+    mu_dc_t viewport = *dc;
+    viewport.clip = list_rows;
+    mu_fill(&viewport, &list_rows, MU_RGB(PAPER));
+    for (unsigned i = top / ROW_H; i < total; ++i) {
+        const int y = LIST_TOP + (int)(i * ROW_H) - (int)top;
+        if (y > list_rows.y2) {
             break;
         }
-        line[length] = 0;
-        label(dc, 65, y, line);
-        y += 35;
-        text += length;
-        while (*text == ' ') {
-            ++text;
+        const bool active = i == selected && i < total;
+        fill(&viewport, list_rows.x1, y, mu_w(&list_rows), ROW_H,
+             active ? BLUE : i % 2 ? 0xefeff4 : PAPER);
+        if (i < total) {
+            const zero_wire_article_t *a = &feed->items[i];
+            const mu_area_t dot = mu_rect(500, y + 15, 8, 8);
+            const uint32_t color = action_color(a->action);
+            mu_rrect(&viewport, &dot, 4, color, color);
+            text_block(&viewport, 515, y + 4, 181, 2, small_face, active ? 0xffffff : INK, a->title);
+            if (a->month) {
+                char date[16];
+                snprintf(date, sizeof(date), "%02d/%02d", a->month, a->day);
+                text_at(&viewport, 704, y + 7, small_face, active ? 0xffffff : MUTED, date);
+            }
         }
+        mu_hline(&viewport, list_rows.x1, list_rows.x2, y + ROW_H - 1, MU_RGB(RULE));
     }
+    scrollbar(dc, &list_scroll, top, maximum_scroll(total, ROW_H, mu_h(&list_rows)));
 }
 
-static void button(const mu_dc_t *dc, const mu_area_t *area, const char *text)
+static void draw_list(const mu_dc_t *dc, unsigned total)
 {
-    mu_fill_vgrad(dc, area, 0xf7f7fa, 0xb3b5c3);
-    mu_border(dc, area, 1, MU_RGB(0x555669), MU_SIDE_ALL);
-    label(dc, area->x1 + (mu_w(area) - mu_text_width(font, text)) / 2,
-          area->y1 + (mu_h(area) - mu_font_line_h(font)) / 2, text);
+    window(dc, &list_window, "Articles");
+    char count_label[28];
+    snprintf(count_label, sizeof(count_label), "%u articles", total);
+    text_at(dc, 492, 77, small_face, MUTED, count_label);
+    text_at(dc, 702, 77, small_face, MUTED, "Date");
+    draw_list_rows(dc, total);
 }
 
-static void draw(uint16_t *pixels)
+static void layout_reader(void)
 {
-    article_t article = {0};
-    portENTER_CRITICAL(&lock);
-    const unsigned total = count, index = selected;
-    const bool busy = loading, error = failed;
-    if (total) {
-        article = articles[index];
+    reader.lines = 0;
+    const bool has_body = reader.text && reader.text[0];
+    const char *start = has_body ? reader.text : reader.article.summary;
+    const char *block = start;
+    while (*block && reader.lines < BODY_LINE_MAX) {
+        const char *end = strchr(block, '\n');
+        if (!end) {
+            end = block + strlen(block);
+        }
+        const char kind = has_body && end > block ? *block++ : 'P';
+        const char *p = block;
+        do {
+            const int width = mu_w(&reader_text) - (kind == 'L' ? 20 : 4);
+            char line[240];
+            const size_t n = wrap(p, end - p, line, sizeof(line), body_face, width, false);
+            reader.layout[reader.lines++] = (reader_line_t){ p - start, n, kind };
+            p += n;
+            while (p < end && *p == ' ') {
+                ++p;
+            }
+        } while (p < end && reader.lines < BODY_LINE_MAX);
+        if (*end && reader.lines < BODY_LINE_MAX) {
+            reader.layout[reader.lines++] = (reader_line_t){ 0, 0, ' ' };
+        }
+        block = *end ? end + 1 : end;
     }
-    portEXIT_CRITICAL(&lock);
+    reader.ready = true;
+}
 
+static void draw_reader(const mu_dc_t *dc)
+{
+    window(dc, &reader_window, "Article");
+    button(dc, &reader_close, "x", true);
+    const mu_area_t paper = mu_rect(43, 76, 685, 371);
+    mu_fill(dc, &paper, MU_RGB(PAPER));
+    border(dc, &paper, 0x8b8994);
+    text_block(dc, 50, 79, 670, 1, heading_face, INK, reader.article.title);
+    char date[92];
+    metadata(date, sizeof(date), &reader.article);
+    text_at(dc, 50, 108, small_face, MUTED, date);
+    mu_hline(dc, 50, 721, 127, MU_RGB(RULE));
+}
+
+static void draw_reader_body(const mu_dc_t *dc)
+{
+    mu_dc_t viewport = *dc;
+    viewport.clip = reader_text;
+    mu_fill(&viewport, &reader_text, MU_RGB(PAPER));
+    if (!reader.ready) {
+        layout_reader();
+    }
+    const char *source = reader.text && reader.text[0] ? reader.text : reader.article.summary;
+    for (unsigned row = reader.scroll / BODY_STEP; row < reader.lines; ++row) {
+        const int y = reader_text.y1 + (int)(row * BODY_STEP) - (int)reader.scroll;
+        if (y > reader_text.y2) {
+            break;
+        }
+        const reader_line_t *line = &reader.layout[row];
+        if (!line->length) {
+            continue;
+        }
+        char content[240];
+        memcpy(content, source + line->offset, line->length);
+        content[line->length] = 0;
+        if (line->kind == 'L') {
+            text_at(&viewport, 52, y, body_face, BLUE, "-");
+        }
+        text_at(&viewport, line->kind == 'L' ? 68 : 52, y, body_face,
+                line->kind == 'H' || line->kind == 'h' ? BLUE : INK, content);
+    }
+    scrollbar(dc, &reader_scroll, reader.scroll, maximum_scroll(reader.lines, BODY_STEP, mu_h(&reader_text)));
+}
+
+static bool draw(uint16_t *pixels, panel_ui_rect_t *changed)
+{
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    const unsigned flags = atomic_exchange(&dirty, 0);
+    atomic_store(&update_queued, false);
+    if (!(atomic_load(&generation) & 1) || !flags) {
+        xSemaphoreGive(mutex);
+        return false;
+    }
     const mu_area_t full = mu_rect(0, 0, P4_UI_WIDTH, P4_UI_HEIGHT);
     const mu_dc_t dc = { .buf = pixels, .buf_area = full, .clip = full };
-    mu_fill_vgrad(&dc, &full, 0x545871, 0x393c53);
-    const mu_area_t frame = mu_rect(36, 26, 728, 428);
-    const mu_area_t content = mu_rect(52, 85, 696, 283);
-    const mu_area_t mark = mu_rect(59, 45, 14, 14);
-    mu_fill_vgrad(&dc, &frame, 0xe4e4ea, 0xbfc1ca);
-    mu_border(&dc, &frame, 1, MU_RGB(0x57586a), MU_SIDE_ALL);
-    button(&dc, &close_box, "");
-    mu_border(&dc, &mark, 1, MU_RGB(0x474958), MU_SIDE_ALL);
-    const char *title = "Cloudflare Zero Wire";
-    label(&dc, (800 - mu_text_width(font, title)) / 2, 34, title);
-    mu_fill(&dc, &content, MU_RGB(0xf8f8fb));
-    mu_border(&dc, &content, 1, MU_RGB(0x898b9c), MU_SIDE_ALL);
-    if (total) {
-        block_text(&dc, 95, article.title, 2);
-        mu_hline(&dc, 65, 731, 171, MU_RGB(0xbbbccc));
-        block_text(&dc, 179, article.summary, 5);
-        button(&dc, &previous_box, "Previous");
-        button(&dc, &next_box, "Next");
-        char info[32];
-        snprintf(info, sizeof(info), "%u / %u%s", index + 1, total, error ? " (saved)" : "");
-        label(&dc, 385, 385, info);
-    } else {
-        label(&dc, 65, 118, busy ? "Loading articles..." : "Feed unavailable. Tap Refresh.");
+    const unsigned total = feed ? feed->count : 0;
+    if (flags == DIRTY_LIST && !reader.open) {
+        draw_list_rows(&dc, total);
+        *changed = (panel_ui_rect_t){ list_rows.x1, list_rows.y1,
+                                     list_scroll.x2 - list_rows.x1 + 1, mu_h(&list_rows) };
+        xSemaphoreGive(mutex);
+        return true;
     }
-    button(&dc, &refresh_box, busy ? "Loading" : "Refresh");
+    if (flags == DIRTY_READER && reader.open) {
+        draw_reader_body(&dc);
+        *changed = (panel_ui_rect_t){ reader_text.x1, reader_text.y1,
+                                     reader_scroll.x2 - reader_text.x1 + 1, mu_h(&reader_text) };
+        xSemaphoreGive(mutex);
+        return true;
+    }
+    if (flags == DIRTY_PROGRESS && !reader.open) {
+        draw_progress(&dc);
+        *changed = (panel_ui_rect_t){ progress_bar.x1, progress_bar.y1,
+                                     mu_w(&progress_bar), mu_h(&progress_bar) };
+        xSemaphoreGive(mutex);
+        return true;
+    }
+
+    mu_fill_vgrad(&dc, &full, 0x8798c8, 0x55669e);
+    const mu_area_t bar = mu_rect(0, 0, P4_UI_WIDTH, 33);
+    bezel(&dc, &bar, 0xf3f2f4, 0xcdc9d3);
+    button(&dc, &home_button, "Home", true);
+    text_at(&dc, 97, 6, body_face, INK, "Zero Wire");
+    button(&dc, &refresh_button, loading ? "Loading..." : "Refresh", !loading);
+    button(&dc, &auto_button, auto_rotate ? "Auto: On" : "Auto: Off", auto_rotate);
+    draw_article(&dc, total ? &feed->items[selected] : NULL, total);
+    if (total) {
+        draw_progress(&dc);
+    }
+    draw_list(&dc, total);
+    if (reader.open) {
+        draw_reader(&dc);
+        draw_reader_body(&dc);
+    }
+    *changed = (panel_ui_rect_t){ 0, 0, P4_UI_WIDTH, P4_UI_HEIGHT };
+    xSemaphoreGive(mutex);
+    return true;
 }
 
-void p4_rss_open(mu_font_t face)
+static void select_article(unsigned index, int64_t now, unsigned delay)
 {
-    font = face;
-    portENTER_CRITICAL(&lock);
-    loading = true;
-    failed = false;
-    portEXIT_CRITICAL(&lock);
-    atomic_fetch_add(&page, 1);
-    atomic_store(&pending_fetch, true);
-    panel_ui_show(draw);
+    selected = index;
+    const unsigned y = index * ROW_H;
+    const unsigned viewport = mu_h(&list_rows);
+    if (y < top) {
+        top = y;
+    } else if (y + ROW_H > top + viewport) {
+        top = y + ROW_H - viewport;
+    }
+    rotate_at = after_seconds(now, delay);
+    atomic_fetch_or(&dirty, DIRTY_FULL);
+}
+
+static void open_reader(void)
+{
+    if (!reader.layout) {
+        reader.layout = heap_caps_malloc(BODY_LINE_MAX * sizeof(*reader.layout), MALLOC_CAP_SPIRAM);
+    }
+    if (!reader.layout) {
+        return;
+    }
+    reader.article = feed->items[selected];
+    const char *body = reader.article.body;
+    if (body && !reader.text) {
+        reader.text = heap_caps_malloc(ZERO_WIRE_BODY_CAPACITY, MALLOC_CAP_SPIRAM);
+    }
+    if (reader.text) {
+        strlcpy(reader.text, body ? body : "", ZERO_WIRE_BODY_CAPACITY);
+    }
+    reader.article.body = NULL;
+    reader.open = true;
+    reader.ready = false;
+    reader.lines = reader.scroll = 0;
+    atomic_fetch_or(&dirty, DIRTY_FULL);
+}
+
+void p4_rss_open(void)
+{
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    atomic_fetch_add(&generation, 1);
+    const int64_t now = esp_timer_get_time();
+    memset(&gesture, 0, sizeof(gesture));
+    if (!feed) {
+        fetch_at = now;
+    }
+    rotate_at = after_seconds(now, ROTATE_S);
+    xSemaphoreGive(mutex);
+    atomic_fetch_or(&dirty, DIRTY_FULL);
 }
 
 void p4_rss_close(void)
 {
-    atomic_fetch_add(&page, 1);
-    atomic_store(&pending_fetch, false);
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    atomic_fetch_add(&generation, 1);
+    reader.open = false;
+    if (loading) {
+        fetch_at = esp_timer_get_time();
+        loading = false;
+    }
+    xSemaphoreGive(mutex);
 }
 
-bool p4_rss_click(int x, int y)
+static void change_scroll(unsigned *offset, unsigned limit, int target)
 {
-    if (mu_has_point(&close_box, x, y)) {
-        return true;
+    const unsigned next = target <= 0 ? 0 : (unsigned)target > limit ? limit : (unsigned)target;
+    if (*offset != next) {
+        *offset = next;
+        atomic_fetch_or(&dirty, reader.open ? DIRTY_READER : DIRTY_LIST);
     }
-    portENTER_CRITICAL(&lock);
-    if (mu_has_point(&refresh_box, x, y) && !loading) {
-        loading = true;
-        failed = false;
-        atomic_store(&pending_fetch, true);
-    } else if (mu_has_point(&previous_box, x, y) && selected > 0) {
-        --selected;
-    } else if (mu_has_point(&next_box, x, y) && selected + 1 < count) {
-        ++selected;
-    } else {
-        portEXIT_CRITICAL(&lock);
-        return false;
+}
+
+static void scrollbar_touch(const mu_area_t *r, unsigned *offset, unsigned limit, int y, bool drag)
+{
+    const int track_start = r->y1 + 20 + 17;
+    const int track = mu_h(r) - 40 - 34;
+    int target = (y - track_start) * (int)limit / track;
+    const int step = reader.open ? BODY_STEP : ROW_H;
+    if (!drag) {
+        if (y < r->y1 + 20) {
+            target = (int)*offset - step;
+        } else if (y > r->y2 - 20) {
+            target = (int)*offset + step;
+        }
     }
-    portEXIT_CRITICAL(&lock);
-    panel_ui_show(draw);
-    return false;
+    change_scroll(offset, limit, target);
+}
+
+bool p4_rss_touch(int x, int y, bool pressed)
+{
+    bool exit = false;
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    const int64_t now = esp_timer_get_time();
+    const unsigned total = feed ? feed->count : 0;
+    const unsigned limit = reader.open ? maximum_scroll(reader.lines, BODY_STEP, mu_h(&reader_text)) :
+                           maximum_scroll(total, ROW_H, mu_h(&list_rows));
+    unsigned *offset = reader.open ? &reader.scroll : &top;
+    const mu_area_t *scroll = reader.open ? &reader_scroll : &list_scroll;
+    const mu_area_t *content = reader.open ? &reader_text : &list_rows;
+    if (pressed && !gesture.down) {
+        gesture.x = x;
+        gesture.y = y;
+        gesture.scroll = *offset;
+        gesture.dragged = false;
+        rotate_at = after_seconds(now, PAUSE_S);
+    } else if (pressed && gesture.down) {
+        const int delta = gesture.y - y;
+        gesture.dragged |= abs(delta) > 8 || abs(gesture.x - x) > 10;
+        if (gesture.dragged && mu_has_point(scroll, gesture.x, gesture.y)) {
+            scrollbar_touch(scroll, offset, limit, y, true);
+        } else if (gesture.dragged && mu_has_point(content, gesture.x, gesture.y)) {
+            change_scroll(offset, limit, gesture.scroll + delta);
+        }
+    } else if (!pressed && gesture.down && !gesture.dragged) {
+        x = gesture.x;
+        y = gesture.y;
+        if (mu_has_point(scroll, x, y)) {
+            scrollbar_touch(scroll, offset, limit, y, false);
+        } else if (reader.open) {
+            if (mu_has_point(&reader_close, x, y)) {
+                reader.open = false;
+            }
+        } else if (mu_has_point(&home_button, x, y)) {
+            exit = true;
+        } else if (mu_has_point(&refresh_button, x, y) && !loading) {
+            fetch_at = now;
+        } else if (mu_has_point(&auto_button, x, y)) {
+            auto_rotate = !auto_rotate;
+            rotate_at = after_seconds(now, ROTATE_S);
+        } else if (total && mu_has_point(&read_button, x, y)) {
+            open_reader();
+        } else if (mu_has_point(&list_rows, x, y)) {
+            const unsigned index = (top + y - LIST_TOP) / ROW_H;
+            if (index < total) {
+                select_article(index, now, PAUSE_S);
+            }
+        }
+        if (!mu_has_point(scroll, x, y)) {
+            atomic_fetch_or(&dirty, DIRTY_FULL);
+        }
+    }
+    gesture.down = pressed;
+    xSemaphoreGive(mutex);
+    return exit;
 }
 
 void p4_rss_refresh_ui(void)
 {
-    if ((atomic_load(&page) & 1) && atomic_exchange(&dirty, false)) {
-        panel_ui_show(draw);
+    if ((atomic_load(&generation) & 1) && atomic_load(&dirty) &&
+        !atomic_exchange(&update_queued, true)) {
+        panel_ui_update(draw);
     }
 }
 
 void p4_rss_service(void)
 {
-    const unsigned request = atomic_load(&page);
-    if (!(request & 1) || !atomic_exchange(&pending_fetch, false)) {
+    const unsigned request = atomic_load(&generation);
+    if (!(request & 1)) {
         return;
     }
-    const unsigned n = fetch(request);
-    ESP_LOGI("zero_wire", "%s, articles=%u", n ? "Feed loaded" : "Feed unavailable", n);
-    if (request != atomic_load(&page)) {
+    const int64_t now = esp_timer_get_time();
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    if (request != atomic_load(&generation)) {
+        xSemaphoreGive(mutex);
         return;
     }
-    portENTER_CRITICAL(&lock);
-    if (n) {
-        memcpy(articles, fetched, n * sizeof(*articles));
-        count = n;
-        selected = 0;
+    if (feed && auto_rotate && !reader.open && !gesture.down) {
+        if (now >= rotate_at) {
+            select_article((selected + 1) % feed->count, now, ROTATE_S);
+        }
+        if (now >= progress_at && rotate_at - now <= (int64_t)ROTATE_S * 1000000) {
+            progress_at = after_seconds(now, 1);
+            atomic_fetch_or(&dirty, DIRTY_PROGRESS);
+        }
     }
-    failed = !n;
-    loading = false;
-    portEXIT_CRITICAL(&lock);
-    atomic_store(&dirty, true);
+    const bool due = !loading && !reader.open && now >= fetch_at;
+    if (due) {
+        loading = true;
+        atomic_fetch_or(&dirty, DIRTY_FULL);
+    }
+    xSemaphoreGive(mutex);
+    if (!due) {
+        return;
+    }
+
+    zero_wire_feed_t *updated = zero_wire_fetch(&generation, request);
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    if (request == atomic_load(&generation)) {
+        if (updated) {
+            unsigned index = 0;
+            if (feed && feed->items[selected].link[0]) {
+                for (unsigned i = 0; i < updated->count; ++i) {
+                    if (!strcmp(updated->items[i].link, feed->items[selected].link)) {
+                        index = i;
+                        break;
+                    }
+                }
+            }
+            zero_wire_feed_t *old = feed;
+            feed = updated;
+            updated = old;
+            top = 0;
+            select_article(index, esp_timer_get_time(), ROTATE_S);
+            retry_s = 0;
+        } else {
+            retry_s = retry_s ? retry_s * 2 : RETRY_S;
+            if (retry_s > RETRY_MAX_S) {
+                retry_s = RETRY_MAX_S;
+            }
+        }
+        failed = retry_s != 0;
+        loading = false;
+        fetch_at = after_seconds(esp_timer_get_time(), failed ? retry_s : REFRESH_S);
+        ESP_LOGI("zero_wire", "%s, articles=%u", failed ? "Feed unavailable" : "Feed loaded",
+                 feed ? feed->count : 0);
+        atomic_fetch_or(&dirty, DIRTY_FULL);
+    }
+    xSemaphoreGive(mutex);
+    zero_wire_feed_free(updated);
 }

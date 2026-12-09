@@ -214,6 +214,21 @@ int mu_text_width(mu_font_t f, const char *s)
     return text_width_n(f, s, s + strlen(s));
 }
 
+size_t mu_text_fit(mu_font_t f, const char *s, size_t bytes, int width)
+{
+    const char *p = s, *end = s + bytes;
+    while (p < end && *p) {
+        const char *next = p;
+        const mu_glyph_t *g = glyph(f, utf8_next(&next));
+        if (next > end || !g || g->adv > width) {
+            break;
+        }
+        width -= g->adv;
+        p = next;
+    }
+    return p - s;
+}
+
 MU_HOT void mu_draw_text(const mu_dc_t *dc, int x, int y, mu_font_t f, mu_color_t c, const char *s)
 {
     int base = y + s_fonts[f].base;

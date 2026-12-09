@@ -252,6 +252,9 @@ void p4_video_hud_start(void)
         ESP_LOGW("video_hud", "Could not initialize the mu HUD font");
         return;
     }
+#ifdef GUITION_PANEL_LAUNCHER
+    p4_rss_init(hud_font);
+#endif
     line_height = mu_font_line_h(hud_font);
     tile_height = 2 * (HUD_PADDING + line_height);
     tile = heap_caps_malloc(HUD_TILE_CAPACITY * tile_height * sizeof(*tile),

@@ -31,6 +31,7 @@ typedef struct {
     uint8_t *jpeg;
     size_t length;
     panel_ui_draw_fn draw_ui;
+    panel_ui_update_fn update_ui;
 } video_frame_t;
 static const char *TAG = "panel_video";
 static esp_lcd_panel_handle_t panel;
@@ -46,6 +47,9 @@ static void *framebuffer[2];
 static uint8_t *pixels;
 static size_t pixels_capacity;
 static unsigned front, changes;
+static unsigned output_w[2], output_h[2];
+static panel_ui_rect_t previous_ui_change;
+static bool partial_ui_active;
 static _Atomic unsigned brightness = 100;
 static _Atomic bool backlight_on;
 
@@ -163,6 +167,8 @@ static void record_display_interval(void)
 }
 #endif
 
+static esp_err_t submit_frame(unsigned back, unsigned y_start, unsigned y_end);
+
 static esp_err_t present_pixels(unsigned width, unsigned height, unsigned stride, unsigned rows,
                                 bool draw_video_overlay)
 {
@@ -175,7 +181,6 @@ static esp_err_t present_pixels(unsigned width, unsigned height, unsigned stride
     if (scale > 16) { scale = 16; }
     ESP_RETURN_ON_FALSE(scale, ESP_ERR_INVALID_SIZE, TAG, "JPEG dimensions exceed PPA scale range");
     const unsigned back = 1 - front;
-    static unsigned output_w[2], output_h[2];
     unsigned rotated_w = w * scale / 16, rotated_h = h * scale / 16;
     if (output_w[back] != rotated_w || output_h[back] != rotated_h) {
         memset(framebuffer[back], 0, FRAME_BYTES);
@@ -213,7 +218,49 @@ static esp_err_t present_pixels(unsigned width, unsigned height, unsigned stride
     const int64_t start = esp_timer_get_time();
     ESP_RETURN_ON_ERROR(ppa_do_scale_rotate_mirror(ppa, &transform), TAG, "PPA transform");
     rotate_us += esp_timer_get_time() - start;
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, framebuffer[back]),
+    return submit_frame(back, 0, HEIGHT);
+}
+
+static panel_ui_rect_t merge_ui_change(panel_ui_rect_t a, panel_ui_rect_t b)
+{
+    if (!a.width) {
+        return b;
+    }
+    const unsigned x = a.x < b.x ? a.x : b.x, y = a.y < b.y ? a.y : b.y;
+    const unsigned a_right = a.x + a.width, b_right = b.x + b.width;
+    const unsigned a_bottom = a.y + a.height, b_bottom = b.y + b.height;
+    return (panel_ui_rect_t){ x, y, (a_right > b_right ? a_right : b_right) - x,
+                             (a_bottom > b_bottom ? a_bottom : b_bottom) - y };
+}
+
+static esp_err_t present_ui_change(panel_ui_rect_t changed)
+{
+    const panel_ui_rect_t full = { 0, 0, P4_UI_WIDTH, P4_UI_HEIGHT };
+    /* Each scanout buffer last held a different UI frame. Reapply the prior change too. */
+    const panel_ui_rect_t region = partial_ui_active ? merge_ui_change(previous_ui_change, changed) : full;
+    const unsigned back = 1 - front;
+    const unsigned y = P4_UI_WIDTH - region.x - region.width;
+    const ppa_srm_oper_config_t transform = {
+        .in = { .buffer = pixels, .pic_w = P4_UI_WIDTH, .pic_h = P4_UI_HEIGHT,
+                .block_offset_x = region.x, .block_offset_y = region.y,
+                .block_w = region.width, .block_h = region.height, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
+        .out = { .buffer = framebuffer[back], .buffer_size = FRAME_BYTES, .pic_w = WIDTH, .pic_h = HEIGHT,
+                 .block_offset_x = region.y, .block_offset_y = y, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
+        .scale_x = 1, .scale_y = 1, .rotation_angle = PPA_SRM_ROTATION_ANGLE_90,
+        .mode = PPA_TRANS_MODE_BLOCKING,
+    };
+    ESP_RETURN_ON_ERROR(ppa_do_scale_rotate_mirror(ppa, &transform), TAG, "PPA UI region");
+    ESP_RETURN_ON_ERROR(submit_frame(back, y, y + region.width), TAG, "Present UI");
+    output_w[back] = WIDTH;
+    output_h[back] = HEIGHT;
+    previous_ui_change = partial_ui_active ? changed : full;
+    partial_ui_active = true;
+    return ESP_OK;
+}
+
+static esp_err_t submit_frame(unsigned back, unsigned y_start, unsigned y_end)
+{
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(panel, 0, y_start, WIDTH, y_end, framebuffer[back]),
                         TAG, "LCD frame submit");
     xSemaphoreTake(refresh, 0);
     for (unsigned i = 0; i < 2; ++i) {
@@ -277,7 +324,20 @@ static void render_task(void *arg)
 {
     video_frame_t frame;
     while (xQueueReceive(pending, &frame, portMAX_DELAY) == pdTRUE) {
+        if (frame.update_ui) {
+            panel_ui_rect_t changed;
+            if (frame.update_ui((uint16_t *)pixels, &changed)) {
+                const esp_err_t rendered = present_ui_change(changed);
+                if (rendered != ESP_OK) {
+                    partial_ui_active = false;
+                }
+                atomic_store(&ui_result, rendered);
+                ESP_ERROR_CHECK_WITHOUT_ABORT(rendered);
+            }
+            continue;
+        }
         if (frame.draw_ui) {
+            partial_ui_active = false;
             frame.draw_ui((uint16_t *)pixels);
             const esp_err_t rendered = present_pixels(P4_UI_WIDTH, P4_UI_HEIGHT,
                                                        P4_UI_WIDTH, P4_UI_HEIGHT, false);
@@ -290,6 +350,7 @@ static void render_task(void *arg)
             continue;
         }
         if (video_error == ESP_OK && atomic_load_explicit(&video_enabled, memory_order_relaxed)) {
+            partial_ui_active = false;
             video_error = render_frame(&frame);
         }
         xQueueSend(available, &frame.jpeg, portMAX_DELAY);
@@ -350,6 +411,9 @@ esp_err_t panel_display_suspend(void)
     ESP_RETURN_ON_ERROR(esp_ldo_release_channel(panel_supply), TAG, "Release DSI supply");
     panel_supply = NULL;
     front = 0;
+    partial_ui_active = false;
+    memset(output_w, 0, sizeof(output_w));
+    memset(output_h, 0, sizeof(output_h));
     return ESP_OK;
 }
 
@@ -369,6 +433,12 @@ void panel_video_set_overlay(panel_video_overlay_fn draw)
 void panel_ui_show(panel_ui_draw_fn draw)
 {
     const video_frame_t frame = { .draw_ui = draw };
+    xQueueSend(pending, &frame, portMAX_DELAY);
+}
+
+void panel_ui_update(panel_ui_update_fn draw)
+{
+    const video_frame_t frame = { .update_ui = draw };
     xQueueSend(pending, &frame, portMAX_DELAY);
 }
 

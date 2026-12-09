@@ -2,7 +2,7 @@
 
 def instrument(host, work, here, app, edit):
     header = here / "vpn_rx_profile.h"
-    edit(header, "STAGE_COUNT", "LIVE_TCP, LIVE_CREDIT, LIVE_APP_BYTES, LIVE_WAIT, LIVE_READ, LIVE_SDIO_WAIT, STAGE_COUNT")
+    edit(header, "STAGE_COUNT", "LIVE_TCP, LIVE_CREDIT, LIVE_APP_BYTES, LIVE_WAIT, LIVE_READ, LIVE_SDIO_WAIT, LIVE_DMA_WAIT, LIVE_TCP_AHEAD, LIVE_TCP_WND_CLOSED, STAGE_COUNT")
     edit(header, "extern uint32_t vpn_probe_timeout_us;", "#define vpn_probe_timeout_us 200000u")
     cmake = host / "main/CMakeLists.txt"
     edit(cmake, "register_component()", "register_component()\n"
@@ -23,6 +23,9 @@ def instrument(host, work, here, app, edit):
          + anchor + "\n        vpn_probe_stop(count == -2 ? LIVE_WAIT : LIVE_READ, started);")
     edit(service, "                session.credit -= count;",
          "                vpn_probe_count(LIVE_APP_BYTES, count);\n                session.credit -= count;")
+    anchor = "                vTaskDelay(1);"
+    edit(service, anchor, "                const uint32_t blocked = vpn_probe_start();\n"
+         + anchor + "\n                vpn_probe_stop(LIVE_DMA_WAIT, blocked);")
     tcp = work / "idf554/components/lwip/lwip/src/core/tcp_in.c"
     signature = "void\ntcp_input(struct pbuf *p, struct netif *inp)"
     edit(tcp, signature, f'#include "{header.as_posix()}"\n\n'
@@ -35,6 +38,19 @@ def instrument(host, work, here, app, edit):
 
 static void
 tcp_input_impl(struct pbuf *p, struct netif *inp)""")
+    anchor = "    /* First, we check if we must trim the first edge."
+    edit(tcp, anchor, """
+    const struct netif *input = ip_current_input_netif();
+    if (inseg.len && input && input->name[0] == 'w' && input->name[1] == 'g') {
+      if (TCP_SEQ_LT(pcb->rcv_nxt, seqno)) {
+        vpn_probe_count(LIVE_TCP_AHEAD, seqno - pcb->rcv_nxt);
+      }
+      if (pcb->rcv_ann_wnd == 0) {
+        vpn_probe_count(LIVE_TCP_WND_CLOSED, 1);
+      }
+    }
+
+""" + anchor)
     api = work / "idf554/components/lwip/lwip/src/api/api_msg.c"
     signature = "void\nlwip_netconn_do_recv(void *m)"
     edit(api, signature, f'#include "{header.as_posix()}"\n\n' + signature)

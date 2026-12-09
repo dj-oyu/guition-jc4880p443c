@@ -345,6 +345,7 @@ static uint32_t relay_offset, relay_packets;""")
                 source / "app/p4_video_hud.c", source / "app/p4_launcher.c",
                 source / "app/p4_settings.c", source / "app/p4_network_settings.c",
                 source / "app/p4_rss.c", source / "app/p4_standby.c", common / "mjpeg_multipart.c",
+                source / "services/zero_wire_feed.c",
             )
             includes = (source / "app", source / "services", source / "protocol", common)
             edit(main / "CMakeLists.txt", 'SRCS "p4_sink.c"',

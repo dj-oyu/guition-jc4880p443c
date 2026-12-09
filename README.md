@@ -61,8 +61,11 @@ it checks the C6 wake signal, then three display/SDIO cycles, then a single
 Deep-sleep cycle with SDIO reattached without resetting the C6. The normal
 build uses the configured standby durations.
 
-**Zero Wire** reads headlines and summaries from the Cloudflare Radar RSS
-feed. Use Previous and Next to browse, or Refresh to reload.
+**Zero Wire** displays the Cloudflare Radar RSS in a two-window desktop,
+with the current article on the left and a scrollable list on the right.
+It rotates every 30 seconds, pauses for 90 seconds after a selection, and
+refreshes the feed every 10 minutes. The reader opens full text from the RSS
+feed. Tap an article row to select it, or use Refresh to reload.
 
 For a diagnostic build, add `--live-socket-profile` on C6 and `--frame-timing`
 on P4. The commands above leave periodic diagnostic logging off.

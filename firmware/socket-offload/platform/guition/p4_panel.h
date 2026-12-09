@@ -24,6 +24,9 @@ typedef void (*panel_video_overlay_fn)(uint16_t *pixels, const panel_video_view_
 void panel_video_set_overlay(panel_video_overlay_fn draw);
 typedef void (*panel_ui_draw_fn)(uint16_t *pixels);
 void panel_ui_show(panel_ui_draw_fn draw);
+typedef struct { unsigned x, y, width, height; } panel_ui_rect_t;
+typedef bool (*panel_ui_update_fn)(uint16_t *pixels, panel_ui_rect_t *changed);
+void panel_ui_update(panel_ui_update_fn draw);
 void panel_video_enable(bool enabled);
 void panel_set_brightness(unsigned percent);
 esp_err_t panel_display_idle(void);
