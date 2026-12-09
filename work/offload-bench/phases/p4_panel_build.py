@@ -21,7 +21,7 @@ def instrument(bench, phase, edit):
     edit(sdk, "# CONFIG_SPIRAM is not set",
          "CONFIG_SPIRAM=y\nCONFIG_SPIRAM_SPEED_80M=y\nCONFIG_SPIRAM_USE_MALLOC=y")
     cmake = main / "CMakeLists.txt"
-    edit(cmake, "PRIV_REQUIRES esp_timer", "PRIV_REQUIRES esp_lcd esp_driver_jpeg esp_driver_ppa esp_driver_gpio esp_hw_support esp_mm esp_timer")
+    edit(cmake, "PRIV_REQUIRES esp_timer", "PRIV_REQUIRES esp_lcd esp_driver_jpeg esp_driver_ppa esp_driver_gpio esp_driver_ledc esp_hw_support esp_mm esp_timer")
     edit(cmake, 'SRCS "p4_sink.c"',
          f'SRCS "p4_sink.c" "{(platform / "p4_panel.c").as_posix()}" INCLUDE_DIRS "." "{platform.as_posix()}" "{here.as_posix()}"')
     edit(main / "p4_sink.c", '#include "p4_phase.h"', '#include "p4_panel.h"\n#include "p4_phase.h"')

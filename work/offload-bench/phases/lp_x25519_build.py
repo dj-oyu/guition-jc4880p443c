@@ -23,7 +23,7 @@ ulp_embed_binary(guition_lp_x25519
     edit(worker, '#include "x25519.h"', f'#include "{(crypto / "x25519.h").as_posix()}"')
     c6_app = app / "app/c6_socket_app.c"
     edit(c6_app, '#include "usb_config_line.h"', '#include "usb_config_line.h"\n#include "lp_x25519.h"')
-    edit(c6_app, "    nvs_handle_t storage;", "    lp_x25519_start();\n    nvs_handle_t storage;")
+    edit(c6_app, "    bool logged_in = false;", "    lp_x25519_start();\n    bool logged_in = false;")
 
     wireguard = component / "components/wireguard_lwip/src/wireguard.c"
     header = (worker_dir / "lp_x25519.h").as_posix()

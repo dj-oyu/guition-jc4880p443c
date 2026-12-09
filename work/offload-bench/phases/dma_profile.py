@@ -308,6 +308,9 @@ static uint32_t relay_offset, relay_packets;""")
             main = bench / "p4-bulk/main"
             source = work.parent / "firmware/socket-offload"
             common = source.parent / "common"
+            mu = source.parent / "components/mu_render"
+            edit(bench / "p4-bulk/CMakeLists.txt", "project(offload_sink)",
+                 f'list(APPEND EXTRA_COMPONENT_DIRS "{mu.as_posix()}")\nproject(offload_sink)')
             edit(main / "p4_sink.c", (main / "p4_sink.c").read_text(encoding="utf-8"),
                  (source / "app/p4_socket_viewer.c").read_text(encoding="utf-8"))
             if socket_path_bench:
@@ -337,17 +340,54 @@ static uint32_t relay_offset, relay_packets;""")
                     label += "-batched-rx-sync"
             sources = (
                 source / "platform/guition/p4_sdio_socket.c", source / "platform/guition/usb_config_line.c",
-                source / "services/p4_socket_transport.c", common / "mjpeg_multipart.c",
+                source / "services/p4_socket_transport.c", source / "platform/guition/p4_touch.c",
+                source / "platform/guition/p4_touch_lp.c",
+                source / "app/p4_video_hud.c", source / "app/p4_launcher.c",
+                source / "app/p4_settings.c", source / "app/p4_network_settings.c",
+                source / "app/p4_rss.c", source / "app/p4_standby.c", common / "mjpeg_multipart.c",
             )
-            includes = (source / "services", source / "protocol", common)
+            includes = (source / "app", source / "services", source / "protocol", common)
             edit(main / "CMakeLists.txt", 'SRCS "p4_sink.c"',
                  'SRCS "p4_sink.c" ' + " ".join(f'"{path.as_posix()}"' for path in sources))
             edit(main / "CMakeLists.txt", 'INCLUDE_DIRS "."',
                  'INCLUDE_DIRS "." ' + " ".join(f'"{path.as_posix()}"' for path in includes))
-            edit(main / "CMakeLists.txt", "PRIV_REQUIRES ", "PRIV_REQUIRES esp_http_client esp_driver_usb_serial_jtag mbedtls tcp_transport ")
+            edit(main / "CMakeLists.txt", "PRIV_REQUIRES ", "PRIV_REQUIRES esp_http_client esp_driver_usb_serial_jtag esp_driver_i2c mbedtls tcp_transport mu_render ulp ")
+            if not socket_path_bench:
+                cmake = main / "CMakeLists.txt"
+                current = cmake.read_text(encoding="utf-8")
+                edit(cmake, current, current + "\n"
+                     "target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_PANEL_LAUNCHER)\n")
             edit(bench / "optimize/p4-tick.sdkconfig",
                  "# CONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT is not set",
                  "CONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT=y")
+            edit(bench / "optimize/p4-tick.sdkconfig", "# CONFIG_ULP_COPROC_ENABLED is not set",
+                 "CONFIG_ULP_COPROC_ENABLED=y\nCONFIG_ULP_COPROC_TYPE_LP_CORE=y\nCONFIG_ULP_COPROC_RESERVE_MEM=4096")
+            cmake = main / "CMakeLists.txt"
+            current = cmake.read_text(encoding="utf-8")
+            touch = source / "platform/guition"
+            edit(cmake, current, current + "\n" +
+                 'target_include_directories(${COMPONENT_LIB} INTERFACE '
+                 '"${IDF_PATH}/components/esp_driver_uart/include" '
+                 '"${IDF_PATH}/components/esp_driver_i2s/include" '
+                 '"${IDF_PATH}/components/esp_adc/include" "${IDF_PATH}/components/esp_adc/esp32p4/include")\n' +
+                 f'ulp_embed_binary(p4_touch_wake_lp "{(touch / "p4_touch_lp_program.c").as_posix()}" '
+                 f'"{(touch / "p4_touch_lp.c").as_posix()}")\n')
+            hook = "\trelease_slave_reset_gpio_post_wakeup();"
+            edit(driver, hook, hook + """
+    extern bool guition_deep_resume_preserve_c6(void);
+    if (guition_deep_resume_preserve_c6()) {
+        const int rc = transport_card_init(bus_handle, CARD_INIT_TIMEOUT_MS);
+        if (rc == ESP_OK) {
+            set_transport_state(TRANSPORT_RX_ACTIVE);
+        }
+        return rc;
+    }
+""")
+        if "--standby-bench" in sys.argv[2:]:
+            cmake = bench / "p4-bulk/main/CMakeLists.txt"
+            current = cmake.read_text(encoding="utf-8")
+            edit(cmake, current, current + "\ntarget_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_STANDBY_BENCH)\n")
+            label += "-standby-bench"
         if "--frame-timing" in sys.argv[2:]:
             cmake = bench / "p4-bulk/main/CMakeLists.txt"
             current = cmake.read_text(encoding="utf-8")
@@ -372,7 +412,7 @@ if __name__ == "__main__":
              "--decode-reference", "--dma-counts", "--borrow-rx", "--handoff-stats",
              "--pending-observe", "--pending-drain", "--timeline", "--timeline-live", "--rx-pool-backpressure",
              "--hardware", "--clock20", "--exact-rx-length", "--cmd53-8k", "--sample-phase-sweep",
-             "--sample-phase1", "--panel-mjpeg", "--socket-offload", "--socket-rx-profile", "--socket-uncached-desc", "--socket-rx-ab", "--socket-uncached-rx", "--socket-batched-rx-sync", "--frame-timing"}
+             "--sample-phase1", "--panel-mjpeg", "--socket-offload", "--socket-rx-profile", "--socket-uncached-desc", "--socket-rx-ab", "--socket-uncached-rx", "--socket-batched-rx-sync", "--frame-timing", "--standby-bench"}
     path_args = [arg for arg in sys.argv[2:] if arg.startswith("--socket-path-bench=")]
     path_bench = path_args[0].split("=", 1)[1] if path_args else None
     if len(path_args) > 1 or path_args and "--socket-offload" not in sys.argv[2:]:

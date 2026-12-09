@@ -66,10 +66,11 @@ poly1305_paired = "--poly1305-paired" in sys.argv[1:]
 poly1305_paired32 = "--poly1305-paired32" in sys.argv[1:]
 lan_fixture_arg = next((arg.partition("=")[2] for arg in sys.argv[1:] if arg.startswith("--lan-fixture=")), None)
 wifi_config_arg = next((arg.partition("=")[2] for arg in sys.argv[1:] if arg.startswith("--wifi-config=")), None)
-if wg_rx_batch and not (socket_offload and live_profile and raw_udp_queue and not (lp_copy or lp_poly_key)):
-    raise SystemExit("--wg-rx-batch requires live socket profiling and raw UDP ingress without an LP experiment")
-if lp_x25519 and not (socket_offload and live_profile and not (lp_copy or lp_poly_key)):
-    raise SystemExit("--lp-x25519 requires live socket profiling without other LP experiments")
+if wg_rx_batch and not (socket_offload and raw_udp_queue and (live_profile or lp_x25519)
+                        and not (lp_copy or lp_poly_key)):
+    raise SystemExit("--wg-rx-batch requires raw UDP ingress and either profiling or fixed LP X25519 batching")
+if lp_x25519 and not (socket_offload and not (lp_copy or lp_poly_key)):
+    raise SystemExit("--lp-x25519 requires socket offload without other LP experiments")
 if lp_copy and not (socket_offload and live_profile and lwip_chacha_tune and not lp_poly_key):
     raise SystemExit("--lp-copy requires live socket profiling and excludes --lp-poly-key")
 if lp_poly_key and not (socket_offload and lwip_chacha_tune):
@@ -227,9 +228,14 @@ try:
                  '\t\tESP_LOGE(TAG, "Saved Wi-Fi NVS cannot be opened: %s", esp_err_to_name(ret));\n\t\treturn;')
             edit(host / "main/esp_hosted_coprocessor.c",
                  "\t\tfallback_to_sdkconfig_wifi_config();",
+                 '\t\tESP_LOGI(TAG, "No saved Wi-Fi station configuration");' if socket_offload else
                  '\t\tESP_LOGE(TAG, "No Wi-Fi station configuration in C6 NVS");\n\t\treturn ESP_ERR_INVALID_STATE;')
             edit(host / "main/esp_hosted_coprocessor.c", "static int fallback_to_sdkconfig_wifi_config(void)",
                  "static __attribute__((unused)) int fallback_to_sdkconfig_wifi_config(void)")
+    if socket_offload:
+        coprocessor = host / "main/esp_hosted_coprocessor.c"
+        edit(coprocessor, '\tESP_LOGI(TAG, "SSID: %s", wifi_cfg.sta.ssid);\n', "")
+        edit(coprocessor, "strlen((const char *) wifi_cfg.sta.ssid)", "wifi_cfg.sta.ssid[0]")
     if trim_stacks:
         internal = local_ml / "include/microlink_internal.h"
         for task, padding, before, after in (
@@ -472,6 +478,8 @@ CONFIG_ML_FILTER_MAX_ENTRIES=64
              "\t\tguition_sdio_credit_rx(payload, payload_len);\n\t}")
         edit(main / "c6_offload.c", "esp_err_t phase_bench_start(void);", "esp_err_t c6_socket_app_start(void);")
         edit(main / "c6_offload.c", "ESP_ERROR_CHECK(phase_bench_start());", "ESP_ERROR_CHECK(c6_socket_app_start());")
+        edit(main / "c6_offload.c", "BIT0 | BIT1, pdFALSE, pdTRUE", "BIT1, pdFALSE, pdTRUE")
+        edit(main / "c6_offload.c", "(bits & (BIT0 | BIT1)) == (BIT0 | BIT1)", "(bits & BIT1) != 0")
         edit(main / "CMakeLists.txt", "mjpeg_probe.c c6_phase.c", "mjpeg_probe.c")
         edit(main / "CMakeLists.txt", "list(APPEND COMPONENT_SRCS vpn_client.c)\n", "")
         if not live_profile:
@@ -486,7 +494,9 @@ CONFIG_ML_FILTER_MAX_ENTRIES=64
                  "#define vpn_probe_count(stage, value) ((void)sizeof(stage), (void)sizeof(value))")
         sources = (
             "app/c6_socket_app.c", "services/c6_socket_service.c", "services/c6_tcp_target.c",
-            "platform/guition/c6_sdio_link.c", "platform/guition/usb_config_line.c",
+            "services/c6_provision.c",
+            "platform/guition/c6_sdio_link.c", "platform/guition/c6_p4_wake.c",
+            "platform/guition/usb_config_line.c",
         )
         includes = ("services", "platform/guition", "protocol")
         edit(main / "CMakeLists.txt", "register_component()", "register_component()\n"
@@ -502,13 +512,19 @@ CONFIG_ML_FILTER_MAX_ENTRIES=64
             from c6_live_profile import instrument as instrument_live
             instrument_live(host, work, here, source, edit)
             label += "-live-profile"
+        else:
+            app = source / "app/c6_socket_app.c"
+            edit(app, "esp_err_t c6_socket_app_start(void)\n{",
+                 'esp_err_t c6_socket_app_start(void)\n{\n'
+                 '    esp_log_level_set("wg_rekey", ESP_LOG_WARN);\n'
+                 '    esp_log_level_set("lp_x25519", ESP_LOG_WARN);')
         if lp_x25519:
             from lp_x25519_build import instrument as instrument_lp_x25519
             instrument_lp_x25519(host, local_ml, source, edit)
             label += "-lp-x25519"
         if wg_rx_batch:
             from wg_rx_batch import instrument as instrument_wg_rx_batch
-            instrument_wg_rx_batch(local_ml, here, edit, fixed=lp_x25519)
+            instrument_wg_rx_batch(local_ml, here, edit, fixed=lp_x25519, profile_enabled=live_profile)
             label += "-wg-rx-batch"
         if lp_copy:
             from lp_copy_build import instrument as instrument_copy

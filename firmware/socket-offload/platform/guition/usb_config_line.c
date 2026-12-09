@@ -25,7 +25,7 @@ static void reply(const char *message)
 #endif
 }
 
-esp_err_t usb_config_line(const char *prompt, char *line, size_t capacity, unsigned timeout_ms)
+esp_err_t usb_config_line_poll(const char *prompt, char *line, size_t capacity, unsigned timeout_ms, usb_config_poll_fn poll)
 {
 #if CONFIG_IDF_TARGET_ESP32C6
     /* The board's CH340 connects the PC to the primary UART0 console. */
@@ -43,6 +43,10 @@ esp_err_t usb_config_line(const char *prompt, char *line, size_t capacity, unsig
     size_t used = 0;
     err = ESP_ERR_TIMEOUT;
     while (esp_timer_get_time() < deadline) {
+        if (poll && poll(line, capacity)) {
+            err = ESP_OK;
+            break;
+        }
         uint8_t ch;
 #if CONFIG_IDF_TARGET_ESP32C6
         if (read(STDIN_FILENO, &ch, 1) != 1) {
@@ -84,4 +88,9 @@ esp_err_t usb_config_line(const char *prompt, char *line, size_t capacity, unsig
         line[0] = '\0';
     }
     return err;
+}
+
+esp_err_t usb_config_line(const char *prompt, char *line, size_t capacity, unsigned timeout_ms)
+{
+    return usb_config_line_poll(prompt, line, capacity, timeout_ms, NULL);
 }

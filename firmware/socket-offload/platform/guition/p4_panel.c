@@ -1,7 +1,9 @@
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <string.h>
 #include "driver/gpio.h"
 #include "driver/jpeg_decode.h"
+#include "driver/ledc.h"
 #include "driver/ppa.h"
 #include "esp_attr.h"
 #include "esp_cache.h"
@@ -20,14 +22,22 @@
 #include "freertos/task.h"
 #include "p4_panel.h"
 
-enum { WIDTH = 480, HEIGHT = 800, FRAME_BYTES = WIDTH * HEIGHT * 2, BUFFER_COUNT = 3,
+enum { WIDTH = P4_UI_HEIGHT, HEIGHT = P4_UI_WIDTH, FRAME_BYTES = WIDTH * HEIGHT * 2, BUFFER_COUNT = 3,
        RGB_BYTES = 1280 * 720 * 2, RESET_PIN = 5, BACKLIGHT_PIN = 23 };
 typedef struct { int command; const uint8_t *data; size_t size; unsigned delay_ms; } panel_command_t;
 #include "guition_st7701_init.inc"
 
-typedef struct { uint8_t *jpeg; size_t length; } video_frame_t;
+typedef struct {
+    uint8_t *jpeg;
+    size_t length;
+    panel_ui_draw_fn draw_ui;
+} video_frame_t;
 static const char *TAG = "panel_video";
 static esp_lcd_panel_handle_t panel;
+static esp_lcd_dsi_bus_handle_t panel_bus;
+static esp_lcd_panel_io_handle_t panel_io;
+static esp_ldo_channel_handle_t panel_supply;
+static _Atomic esp_err_t ui_result;
 static ppa_client_handle_t ppa;
 static jpeg_decoder_handle_t decoder;
 static QueueHandle_t available, pending;
@@ -35,7 +45,26 @@ static SemaphoreHandle_t refresh, finished;
 static void *framebuffer[2];
 static uint8_t *pixels;
 static size_t pixels_capacity;
-static unsigned front, shown, changes;
+static unsigned front, changes;
+static _Atomic unsigned brightness = 100;
+static _Atomic bool backlight_on;
+
+static esp_err_t set_backlight_duty(unsigned percent)
+{
+    const unsigned duty = ((1u << LEDC_TIMER_10_BIT) - 1) * percent / 100;
+    return ledc_set_duty_and_update(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty, 0);
+}
+
+void panel_set_brightness(unsigned percent)
+{
+    atomic_store(&brightness, percent);
+    if (atomic_load(&backlight_on)) {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(set_backlight_duty(percent));
+    }
+}
+static _Atomic uint32_t shown;
+static _Atomic(panel_video_overlay_fn) overlay;
+static _Atomic bool video_enabled = true;
 static uint32_t picture_crc;
 static esp_err_t video_error;
 static uint64_t decode_us, rotate_us;
@@ -51,36 +80,43 @@ static bool IRAM_ATTR on_refresh(esp_lcd_panel_handle_t handle, esp_lcd_dpi_pane
 
 static esp_err_t start_panel(void)
 {
-    esp_ldo_channel_handle_t supply;
     const esp_ldo_channel_config_t ldo = { .chan_id = 3, .voltage_mv = 2500 };
-    ESP_RETURN_ON_ERROR(esp_ldo_acquire_channel(&ldo, &supply), TAG, "DSI supply");
+    ESP_RETURN_ON_ERROR(esp_ldo_acquire_channel(&ldo, &panel_supply), TAG, "DSI supply");
     const gpio_config_t pins = { .pin_bit_mask = (1ULL << RESET_PIN) | (1ULL << BACKLIGHT_PIN),
                                   .mode = GPIO_MODE_OUTPUT };
     ESP_RETURN_ON_ERROR(gpio_config(&pins), TAG, "LCD pins");
     gpio_set_level(BACKLIGHT_PIN, 0);
+    const ledc_timer_config_t timer = {
+        .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT,
+        .timer_num = LEDC_TIMER_0, .freq_hz = 5000, .clk_cfg = LEDC_AUTO_CLK,
+    };
+    const ledc_channel_config_t channel = {
+        .gpio_num = BACKLIGHT_PIN, .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = LEDC_CHANNEL_0, .timer_sel = LEDC_TIMER_0,
+    };
+    ESP_RETURN_ON_ERROR(ledc_timer_config(&timer), TAG, "Backlight timer");
+    ESP_RETURN_ON_ERROR(ledc_channel_config(&channel), TAG, "Backlight channel");
     gpio_set_level(RESET_PIN, 0);
     vTaskDelay(pdMS_TO_TICKS(20));
     gpio_set_level(RESET_PIN, 1);
     vTaskDelay(pdMS_TO_TICKS(120));
 
-    esp_lcd_dsi_bus_handle_t bus;
     const esp_lcd_dsi_bus_config_t dsi = { .bus_id = 0, .num_data_lanes = 2, .lane_bit_rate_mbps = 500 };
-    ESP_RETURN_ON_ERROR(esp_lcd_new_dsi_bus(&dsi, &bus), TAG, "DSI bus");
-    esp_lcd_panel_io_handle_t io;
+    ESP_RETURN_ON_ERROR(esp_lcd_new_dsi_bus(&dsi, &panel_bus), TAG, "DSI bus");
     const esp_lcd_dbi_io_config_t dbi = { .virtual_channel = 0, .lcd_cmd_bits = 8, .lcd_param_bits = 8 };
-    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_dbi(bus, &dbi, &io), TAG, "LCD command interface");
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_dbi(panel_bus, &dbi, &panel_io), TAG, "LCD command interface");
     const uint8_t page_zero[] = {0x77, 0x01, 0, 0, 0};
     const uint8_t madctl = 0, rgb565 = 0x55;
     uint8_t id[3] = {0};
-    if (esp_lcd_panel_io_rx_param(io, 0x04, id, sizeof(id)) == ESP_OK) {
+    if (esp_lcd_panel_io_rx_param(panel_io, 0x04, id, sizeof(id)) == ESP_OK) {
         ESP_LOGI(TAG, "ST7701 ID %02x %02x %02x", id[0], id[1], id[2]);
     }
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(io, 0xff, page_zero, sizeof(page_zero)), TAG, "LCD page");
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(io, 0x36, &madctl, 1), TAG, "LCD orientation");
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(io, 0x3a, &rgb565, 1), TAG, "LCD format");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(panel_io, 0xff, page_zero, sizeof(page_zero)), TAG, "LCD page");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(panel_io, 0x36, &madctl, 1), TAG, "LCD orientation");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(panel_io, 0x3a, &rgb565, 1), TAG, "LCD format");
     for (size_t i = 0; i < sizeof(guition_lcd_commands) / sizeof(guition_lcd_commands[0]); ++i) {
         const panel_command_t *cmd = &guition_lcd_commands[i];
-        ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(io, cmd->command, cmd->data, cmd->size), TAG, "LCD setup");
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(panel_io, cmd->command, cmd->data, cmd->size), TAG, "LCD setup");
         if (cmd->delay_ms) {
             vTaskDelay(pdMS_TO_TICKS(cmd->delay_ms));
         }
@@ -94,7 +130,7 @@ static esp_err_t start_panel(void)
             .vsync_back_porch = 8, .vsync_pulse_width = 2, .vsync_front_porch = 166,
         },
     };
-    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_dpi(bus, &dpi, &panel), TAG, "LCD scanout");
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_dpi(panel_bus, &dpi, &panel), TAG, "LCD scanout");
     ESP_RETURN_ON_ERROR(esp_lcd_dpi_panel_get_frame_buffer(panel, 2, &framebuffer[0], &framebuffer[1]),
                         TAG, "LCD framebuffers");
     const esp_lcd_dpi_panel_event_callbacks_t cb = { .on_refresh_done = on_refresh };
@@ -127,6 +163,73 @@ static void record_display_interval(void)
 }
 #endif
 
+static esp_err_t present_pixels(unsigned width, unsigned height, unsigned stride, unsigned rows,
+                                bool draw_video_overlay)
+{
+    bool rotate = !draw_video_overlay || width > height;
+    unsigned w = rotate ? height : width;
+    unsigned h = rotate ? width : height;
+    unsigned scale = WIDTH * 16 / w;
+    unsigned height_scale = HEIGHT * 16 / h;
+    if (scale > height_scale) { scale = height_scale; }
+    if (scale > 16) { scale = 16; }
+    ESP_RETURN_ON_FALSE(scale, ESP_ERR_INVALID_SIZE, TAG, "JPEG dimensions exceed PPA scale range");
+    const unsigned back = 1 - front;
+    static unsigned output_w[2], output_h[2];
+    unsigned rotated_w = w * scale / 16, rotated_h = h * scale / 16;
+    if (output_w[back] != rotated_w || output_h[back] != rotated_h) {
+        memset(framebuffer[back], 0, FRAME_BYTES);
+        ESP_RETURN_ON_ERROR(esp_cache_msync(framebuffer[back], FRAME_BYTES, ESP_CACHE_MSYNC_FLAG_DIR_C2M),
+                            TAG, "Black border sync");
+        output_w[back] = rotated_w;
+        output_h[back] = rotated_h;
+    }
+    const panel_video_view_t view = {
+        .width = width,
+        .height = height,
+        .stride = stride,
+        .panel_x = (WIDTH - rotated_w) / 2,
+        .panel_y = (HEIGHT - rotated_h) / 2,
+        .scale_sixteenths = scale,
+        .rotate_ccw = rotate,
+    };
+
+    if (draw_video_overlay) {
+        panel_video_overlay_fn draw = atomic_load_explicit(&overlay, memory_order_acquire);
+        if (draw) {
+            draw((uint16_t *)pixels, &view);
+        }
+    }
+    const ppa_srm_oper_config_t transform = {
+        .in = { .buffer = pixels, .pic_w = view.stride, .pic_h = rows,
+                .block_w = width, .block_h = height, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
+        .out = { .buffer = framebuffer[back], .buffer_size = FRAME_BYTES, .pic_w = WIDTH, .pic_h = HEIGHT,
+                 .block_offset_x = view.panel_x, .block_offset_y = view.panel_y,
+                 .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
+        .scale_x = scale / 16.0f, .scale_y = scale / 16.0f,
+        .rotation_angle = rotate ? PPA_SRM_ROTATION_ANGLE_90 : PPA_SRM_ROTATION_ANGLE_0,
+        .mode = PPA_TRANS_MODE_BLOCKING,
+    };
+    const int64_t start = esp_timer_get_time();
+    ESP_RETURN_ON_ERROR(ppa_do_scale_rotate_mirror(ppa, &transform), TAG, "PPA transform");
+    rotate_us += esp_timer_get_time() - start;
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, framebuffer[back]),
+                        TAG, "LCD frame submit");
+    xSemaphoreTake(refresh, 0);
+    for (unsigned i = 0; i < 2; ++i) {
+        ESP_RETURN_ON_FALSE(xSemaphoreTake(refresh, pdMS_TO_TICKS(500)) == pdTRUE,
+                            ESP_ERR_TIMEOUT, TAG, "LCD refresh");
+    }
+    if (!atomic_load(&backlight_on)) {
+        const unsigned level = atomic_load(&brightness);
+        ESP_RETURN_ON_ERROR(set_backlight_duty(level), TAG, "Turn on backlight");
+        atomic_store(&backlight_on, true);
+        ESP_LOGI(TAG, "Backlight on at %u%%", level);
+    }
+    front = back;
+    return ESP_OK;
+}
+
 static esp_err_t render_frame(const video_frame_t *frame)
 {
     jpeg_decode_picture_info_t info;
@@ -151,61 +254,22 @@ static esp_err_t render_frame(const video_frame_t *frame)
     decode_us += esp_timer_get_time() - start;
     ESP_RETURN_ON_FALSE(output_size == stride * rows * 2, ESP_ERR_INVALID_SIZE, TAG, "Unexpected JPEG stride");
 
-    bool rotate = info.width > info.height;
-    unsigned w = rotate ? info.height : info.width;
-    unsigned h = rotate ? info.width : info.height;
-    unsigned scale = WIDTH * 16 / w;
-    unsigned height_scale = HEIGHT * 16 / h;
-    if (scale > height_scale) { scale = height_scale; }
-    if (scale > 16) { scale = 16; }
-    ESP_RETURN_ON_FALSE(scale, ESP_ERR_INVALID_SIZE, TAG, "JPEG dimensions exceed PPA scale range");
-    unsigned back = 1 - front;
-    static unsigned output_w[2], output_h[2];
-    unsigned rotated_w = w * scale / 16, rotated_h = h * scale / 16;
-    if (output_w[back] != rotated_w || output_h[back] != rotated_h) {
-        memset(framebuffer[back], 0, FRAME_BYTES);
-        ESP_RETURN_ON_ERROR(esp_cache_msync(framebuffer[back], FRAME_BYTES, ESP_CACHE_MSYNC_FLAG_DIR_C2M),
-                            TAG, "Black border sync");
-        output_w[back] = rotated_w;
-        output_h[back] = rotated_h;
-    }
-    const ppa_srm_oper_config_t transform = {
-        .in = { .buffer = pixels, .pic_w = stride, .pic_h = rows,
-                .block_w = info.width, .block_h = info.height, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
-        .out = { .buffer = framebuffer[back], .buffer_size = FRAME_BYTES, .pic_w = WIDTH, .pic_h = HEIGHT,
-                 .block_offset_x = (WIDTH - rotated_w) / 2, .block_offset_y = (HEIGHT - rotated_h) / 2,
-                 .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
-        .scale_x = scale / 16.0f, .scale_y = scale / 16.0f,
-        .rotation_angle = rotate ? PPA_SRM_ROTATION_ANGLE_90 : PPA_SRM_ROTATION_ANGLE_0,
-        .mode = PPA_TRANS_MODE_BLOCKING,
-    };
-    start = esp_timer_get_time();
-    ESP_RETURN_ON_ERROR(ppa_do_scale_rotate_mirror(ppa, &transform), TAG, "PPA transform");
-    rotate_us += esp_timer_get_time() - start;
     uint32_t sample = 0;
     for (unsigned row = 1; row <= 3; ++row) {
         sample = esp_rom_crc32_le(sample, pixels + (info.height * row / 4 * stride + info.width / 4) * 2,
                                  info.width / 2);
     }
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, framebuffer[back]),
-                        TAG, "LCD frame submit");
-    xSemaphoreTake(refresh, 0);
-    for (unsigned i = 0; i < 2; ++i) {
-        ESP_RETURN_ON_FALSE(xSemaphoreTake(refresh, pdMS_TO_TICKS(500)) == pdTRUE,
-                            ESP_ERR_TIMEOUT, TAG, "LCD refresh");
-    }
+    ESP_RETURN_ON_ERROR(present_pixels(info.width, info.height, stride, rows, true), TAG, "Present video");
 #ifdef GUITION_FRAME_TIMING
     record_display_interval();
 #endif
-    if (!shown) {
-        gpio_set_level(BACKLIGHT_PIN, 1);
+    if (!atomic_load_explicit(&shown, memory_order_relaxed)) {
         ESP_LOGI(TAG, "First frame displayed %ux%u RGB565 sample=%08" PRIx32, info.width, info.height, sample);
     } else if (sample != picture_crc) {
         ++changes;
     }
     picture_crc = sample;
-    ++shown;
-    front = back;
+    atomic_fetch_add_explicit(&shown, 1, memory_order_relaxed);
     return ESP_OK;
 }
 
@@ -213,11 +277,19 @@ static void render_task(void *arg)
 {
     video_frame_t frame;
     while (xQueueReceive(pending, &frame, portMAX_DELAY) == pdTRUE) {
+        if (frame.draw_ui) {
+            frame.draw_ui((uint16_t *)pixels);
+            const esp_err_t rendered = present_pixels(P4_UI_WIDTH, P4_UI_HEIGHT,
+                                                       P4_UI_WIDTH, P4_UI_HEIGHT, false);
+            atomic_store(&ui_result, rendered);
+            ESP_ERROR_CHECK_WITHOUT_ABORT(rendered);
+            continue;
+        }
         if (!frame.jpeg) {
             xSemaphoreGive(finished);
             continue;
         }
-        if (video_error == ESP_OK) {
+        if (video_error == ESP_OK && atomic_load_explicit(&video_enabled, memory_order_relaxed)) {
             video_error = render_frame(&frame);
         }
         xQueueSend(available, &frame.jpeg, portMAX_DELAY);
@@ -233,6 +305,7 @@ esp_err_t panel_video_init(void)
     finished = xSemaphoreCreateBinary();
     ESP_RETURN_ON_FALSE(available && pending && refresh && finished, ESP_ERR_NO_MEM, TAG, "Video queues");
     ESP_RETURN_ON_ERROR(start_panel(), TAG, "LCD initialization");
+    ESP_RETURN_ON_ERROR(ledc_fade_func_install(0), TAG, "Backlight duty service");
     const jpeg_decode_engine_cfg_t engine = { .timeout_ms = 300 };
     const jpeg_decode_memory_alloc_cfg_t input = { .buffer_direction = JPEG_DEC_ALLOC_INPUT_BUFFER };
     const jpeg_decode_memory_alloc_cfg_t output = { .buffer_direction = JPEG_DEC_ALLOC_OUTPUT_BUFFER };
@@ -256,9 +329,62 @@ esp_err_t panel_video_acquire(uint8_t **buffer)
     return xQueueReceive(available, buffer, pdMS_TO_TICKS(15000)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
+esp_err_t panel_display_idle(void)
+{
+    panel_video_submit(NULL, 0);
+    return xSemaphoreTake(finished, pdMS_TO_TICKS(2500)) == pdTRUE
+        ? atomic_load(&ui_result) : ESP_ERR_TIMEOUT;
+}
+
+esp_err_t panel_display_suspend(void)
+{
+    ESP_RETURN_ON_ERROR(panel_display_idle(), TAG, "Drain panel queue");
+    ESP_RETURN_ON_ERROR(set_backlight_duty(0), TAG, "Turn off backlight");
+    atomic_store(&backlight_on, false);
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_del(panel), TAG, "Stop DPI scanout");
+    panel = NULL;
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_del(panel_io), TAG, "Stop display commands");
+    panel_io = NULL;
+    ESP_RETURN_ON_ERROR(esp_lcd_del_dsi_bus(panel_bus), TAG, "Stop DSI bus");
+    panel_bus = NULL;
+    ESP_RETURN_ON_ERROR(esp_ldo_release_channel(panel_supply), TAG, "Release DSI supply");
+    panel_supply = NULL;
+    front = 0;
+    return ESP_OK;
+}
+
+esp_err_t panel_display_resume(void)
+{
+    if (panel) {
+        return ESP_OK;
+    }
+    return start_panel();
+}
+
+void panel_video_set_overlay(panel_video_overlay_fn draw)
+{
+    atomic_store_explicit(&overlay, draw, memory_order_release);
+}
+
+void panel_ui_show(panel_ui_draw_fn draw)
+{
+    const video_frame_t frame = { .draw_ui = draw };
+    xQueueSend(pending, &frame, portMAX_DELAY);
+}
+
+void panel_video_enable(bool enabled)
+{
+    atomic_store_explicit(&video_enabled, enabled, memory_order_relaxed);
+}
+
+uint32_t panel_video_frames_presented(void)
+{
+    return atomic_load_explicit(&shown, memory_order_relaxed);
+}
+
 void panel_video_submit(uint8_t *buffer, size_t length)
 {
-    const video_frame_t frame = { buffer, length };
+    const video_frame_t frame = { .jpeg = buffer, .length = length };
     xQueueSend(pending, &frame, portMAX_DELAY);
 }
 
@@ -274,9 +400,10 @@ esp_err_t panel_video_finish(unsigned expected)
         return ESP_ERR_TIMEOUT;
     }
     ESP_RETURN_ON_ERROR(video_error, TAG, "Render task failed");
-    ESP_RETURN_ON_FALSE(shown == expected, ESP_FAIL, TAG, "Incomplete display");
+    const uint32_t completed = panel_video_frames_presented();
+    ESP_RETURN_ON_FALSE(completed == expected, ESP_FAIL, TAG, "Incomplete display");
     ESP_LOGI(TAG, "PASS rendered=%u changed=%u last_sample=%08" PRIx32 " decode_us=%" PRIu64 " ppa_us=%" PRIu64,
-             shown, changes, picture_crc, decode_us, rotate_us);
+             completed, changes, picture_crc, decode_us, rotate_us);
     return ESP_OK;
 }
 

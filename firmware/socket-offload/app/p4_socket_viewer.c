@@ -13,8 +13,12 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "p4_panel.h"
+#include "p4_launcher.h"
+#include "p4_rss.h"
+#include "p4_standby.h"
 #include "p4_sdio_socket.h"
 #include "p4_socket_transport.h"
+#include "p4_video_hud.h"
 #include "usb_config_line.h"
 
 static const char *TAG = "mjpeg_viewer";
@@ -22,11 +26,15 @@ static const char *TAG = "mjpeg_viewer";
 typedef struct {
     esp_http_client_handle_t http;
     uint64_t http_read_us;
+    unsigned page;
 } http_reader_t;
 
 static int read_http(void *context, void *data, size_t capacity)
 {
     http_reader_t *http = context;
+    if (http->page != p4_launcher_epoch()) {
+        return -1;
+    }
     const int64_t start = esp_timer_get_time();
     const int count = esp_http_client_read(http->http, data, capacity);
     http->http_read_us += esp_timer_get_time() - start;
@@ -46,7 +54,7 @@ static esp_err_t on_header(esp_http_client_event_t *event)
 static esp_err_t show_stream(const char *url)
 {
     static mjpeg_reader_t reader;
-    http_reader_t http = {0};
+    http_reader_t http = { .page = p4_launcher_epoch() };
     char boundary[BOUNDARY_CAPACITY] = {0};
     esp_transport_handle_t transport = p4_socket_transport_init(!strncmp(url, "https://", 8));
     if (!transport) {
@@ -93,12 +101,18 @@ static esp_err_t show_stream(const char *url)
             panel_video_discard(image);
             break;
         }
+        if (http.page != p4_launcher_epoch()) {
+            panel_video_discard(image);
+            break;
+        }
         start = esp_timer_get_time();
+        p4_video_hud_received(length);
         panel_video_submit(image, length);
         int64_t now = esp_timer_get_time();
         submit_us += now - start;
         ++interval_frames;
         interval_bytes += length;
+#ifdef GUITION_FRAME_TIMING
         if (now - interval_start >= 5000000) {
             p4_sdio_socket_stats_t socket = p4_sdio_socket_take_stats();
             ESP_LOGI(TAG, "Pipeline dt_ms=%" PRId64 " frames=%u jpeg_bytes=%zu http_us=%" PRIu64
@@ -114,6 +128,14 @@ static esp_err_t show_stream(const char *url)
             jpeg_wait_us = 0;
             submit_us = 0;
         }
+#else
+        (void)now;
+        (void)interval_start;
+        (void)interval_frames;
+        (void)interval_bytes;
+        (void)jpeg_wait_us;
+        (void)submit_us;
+#endif
     }
     esp_http_client_cleanup(http.http);
     esp_transport_destroy(transport);
@@ -147,11 +169,51 @@ void app_main(void)
     static char url[384];
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+    p4_standby_prepare_boot();
+#ifdef GUITION_STANDBY_BENCH
+    const esp_err_t bench_link = p4_sdio_link_start();
+    if (bench_link != ESP_OK) {
+        ESP_LOGE(TAG, "STAGE deep FAIL: SDIO recovery: %s", esp_err_to_name(bench_link));
+        return;
+    }
+    ESP_ERROR_CHECK(p4_sdio_socket_init());
+    p4_standby_bench_gpio();
+#endif
     ESP_ERROR_CHECK(panel_video_init());
+    p4_video_hud_start();
+#ifndef GUITION_STANDBY_BENCH
     ESP_ERROR_CHECK(p4_sdio_link_start());
+    ESP_ERROR_CHECK(p4_sdio_socket_init());
+#else
+    p4_standby_bench_display();
+#endif
+#ifndef GUITION_PANEL_LAUNCHER
     ESP_ERROR_CHECK(load_url(url, sizeof(url)));
+#endif
     for (;;) {
+#ifdef GUITION_PANEL_LAUNCHER
+        const unsigned page = p4_launcher_epoch();
+        if (!(page & 1)) {
+            p4_standby_service();
+            p4_rss_service();
+            vTaskDelay(pdMS_TO_TICKS(40));
+            continue;
+        }
+        if (!url[0] && load_url(url, sizeof(url)) != ESP_OK) {
+            url[0] = '\0';
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
+        if (page != p4_launcher_epoch()) {
+            continue;
+        }
+#endif
         esp_err_t result = show_stream(url);
+#ifdef GUITION_PANEL_LAUNCHER
+        if (page != p4_launcher_epoch()) {
+            continue;
+        }
+#endif
         ESP_LOGW(TAG, "Stream ended: %s. Retrying.", esp_err_to_name(result));
         vTaskDelay(pdMS_TO_TICKS(2500));
     }

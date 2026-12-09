@@ -32,9 +32,40 @@ On a fresh workspace, initialize the ESP-IDF submodules and install the tools in
 The C6 build uses an untracked `work/offload-bench/optimize/c6-packet.sdkconfig` if present. Otherwise it uses the checked-in example with empty Wi-Fi fields. Keep device-specific settings and credentials in your local setup.
 
 ```powershell
-python -B work/offload-bench/phases/build-vpn.py --tls --rx-profile --split-wg-udp --fast-crypto --pbuf-queue --ram-profile --lean-control --dynamic-tls --trim-stacks --stream-mode --align-1536 --tcp-window=23040 --tcp-mailbox=32 --c6-sink --aead-profile --rx-buffer-reuse --rv32-chacha --raw-udp-queue --plaintext-pool --poly1305-bench --chacha-io --compact-relay --pool-sizing --direct-sdio-tx --cpu-profile --poly1305-aligned --lwip-chacha-tune --socket-offload --lp-x25519 --wg-rx-batch --live-socket-profile
-python -B work/offload-bench/phases/dma_profile.py p4 --long --stream --fenced --hold4 --limit-cmd53 --sample-phase1 --pie-copy --compact-relay --panel-mjpeg --dma-counts --borrow-rx --rx-pool-backpressure --hardware --socket-offload --socket-rx-profile --socket-uncached-desc --socket-batched-rx-sync --frame-timing
+python -B work/offload-bench/phases/build-vpn.py --tls --rx-profile --split-wg-udp --fast-crypto --pbuf-queue --ram-profile --lean-control --dynamic-tls --trim-stacks --stream-mode --align-1536 --tcp-window=23040 --tcp-mailbox=32 --c6-sink --aead-profile --rx-buffer-reuse --rv32-chacha --raw-udp-queue --plaintext-pool --poly1305-bench --chacha-io --compact-relay --pool-sizing --direct-sdio-tx --cpu-profile --poly1305-aligned --lwip-chacha-tune --socket-offload --lp-x25519 --wg-rx-batch
+python -B work/offload-bench/phases/dma_profile.py p4 --long --stream --fenced --hold4 --limit-cmd53 --sample-phase1 --pie-copy --compact-relay --panel-mjpeg --dma-counts --borrow-rx --rx-pool-backpressure --hardware --socket-offload --socket-rx-profile --socket-uncached-desc --socket-batched-rx-sync
 ```
+
+The P4 opens on the home screen. Tap **Camera** to open the saved MJPEG stream,
+and tap the house icon to return home and close the stream. Tap the video to
+show or hide bandwidth and FPS. Drag the overlay to move it.
+
+**Settings** controls panel brightness and the camera's default HUD state.
+Both preferences are saved on the P4. The Wi-Fi pane accepts a 2.4 GHz network
+name and password on the touch keyboard. The C6 tests the new profile before
+saving it and restores the previous profile if the change fails. Tailscale
+accepts an Auth Key when the C6 requests enrollment. Check shows the current
+connection state without exposing credentials.
+
+In **Settings → Power**, **Lock after idle** sets how long the home
+screen can sit untouched before locking (default 1 minute). **Deep sleep
+after lock** sets how long the P4 stays in Light-sleep before switching to
+Deep-sleep (default 2 minutes). The home screen **Lock** button starts
+Light-sleep immediately. Tap the screen to wake. The P4 checks the GT911
+every 100 ms during standby, using the LP core in Deep-sleep. The C6
+continues to run Wi-Fi and Tailscale.
+
+On the GUITION board, C6 GPIO2 drives P4 GPIO6, and the GT911 interrupt
+reaches P4 GPIO21. The P4 `--standby-bench` option is for hardware validation:
+it checks the C6 wake signal, then three display/SDIO cycles, then a single
+Deep-sleep cycle with SDIO reattached without resetting the C6. The normal
+build uses the configured standby durations.
+
+**Zero Wire** reads headlines and summaries from the Cloudflare Radar RSS
+feed. Use Previous and Next to browse, or Refresh to reload.
+
+For a diagnostic build, add `--live-socket-profile` on C6 and `--frame-timing`
+on P4. The commands above leave periodic diagnostic logging off.
 
 The app images are `work/offload-bench/bulk-c6-build/network_adapter.bin` and `work/offload-bench/bulk-p4-build/offload_sink.bin`. The build scripts also generate merged images for the bench.
 

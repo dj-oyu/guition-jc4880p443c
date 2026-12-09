@@ -18,6 +18,7 @@ typedef struct {
 p4_sdio_socket_stats_t p4_sdio_socket_take_stats(void);
 
 esp_err_t p4_sdio_link_start(void);
+int p4_sdio_configure(uint16_t op, const void *data, size_t size);
 
 /* The host transport currently admits one open TCP stream. */
 esp_err_t p4_sdio_socket_init(void);

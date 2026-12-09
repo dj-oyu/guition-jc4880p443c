@@ -11,6 +11,9 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "offload_wire.h"
+#include "c6_provision.h"
+#include "c6_p4_wake.h"
+#include "mbedtls/platform_util.h"
 
 typedef struct {
     offload_header_t header;
@@ -37,7 +40,12 @@ static void receive_request(uint32_t id, const uint8_t *data, size_t size, void 
     memcpy(&incoming.header, data, sizeof(incoming.header));
     incoming.length = size - sizeof(incoming.header);
     memcpy(incoming.data, data + sizeof(incoming.header), incoming.length);
-    if (xQueueSend(requests, &incoming, 0) == pdTRUE) {
+    const bool secret = incoming.header.op == OFFLOAD_WIFI_CONFIG || incoming.header.op == OFFLOAD_AUTH_KEY;
+    const BaseType_t queued = xQueueSend(requests, &incoming, 0);
+    if (secret) {
+        mbedtls_platform_zeroize(incoming.data, incoming.length);
+    }
+    if (queued == pdTRUE) {
         xTaskNotifyGive(worker);
     } else {
         ESP_LOGE("socket_offload", "Control queue full");
@@ -84,6 +92,17 @@ static void release_dma(socket_session_t *session)
 static void handle_request(socket_session_t *session, microlink_t *tailnet, request_t *request)
 {
     const offload_header_t message = request->header;
+    if (message.op == OFFLOAD_WAKE_ARM || message.op == OFFLOAD_WAKE_UPTIME) {
+        const int result = c6_p4_wake_command(message.op, request->data, request->length);
+        respond(message.session, OFFLOAD_CONFIG_REPLY, (uint16_t)(int16_t)result, 0);
+        return;
+    }
+    if (message.op >= OFFLOAD_WIFI_CONFIG && message.op <= OFFLOAD_AUTH_STATUS) {
+        const int result = c6_provision_command(tailnet, message.op, request->data, request->length);
+        mbedtls_platform_zeroize(request->data, request->length);
+        respond(message.session, OFFLOAD_CONFIG_REPLY, (uint16_t)(int16_t)result, 0);
+        return;
+    }
     if (message.op == OFFLOAD_CONNECT) {
         close_target(session);
         session->id = message.session;

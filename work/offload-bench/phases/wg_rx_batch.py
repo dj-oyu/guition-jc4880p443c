@@ -87,17 +87,18 @@ static err_t guition_wg_deliver(struct pbuf *packet, struct netif *netif,
 '''
 
 
-def instrument(component, here, edit, *, fixed=False):
+def instrument(component, here, edit, *, fixed=False, profile_enabled=True):
     src = component / "components/wireguard_lwip/src"
     header = src / "wg_rx_batch_experiment.h"
     header.write_text(HEADER, encoding="utf-8")
     profile_header = here / "vpn_rx_profile.h"
     edit(profile_header, "STAGE_COUNT", "WG_BATCH_LOCK_WAIT, WG_BATCH_PACKETS, STAGE_COUNT")
-    profile = here / "c6_live_profile.c"
-    edit(profile, '{LIVE_SDIO_WAIT, "sdio_credit_wait_us"},',
-         '{LIVE_SDIO_WAIT, "sdio_credit_wait_us"},\n'
-         '        {WG_BATCH_LOCK_WAIT, "wg_batch_lock_wait_us"},\n'
-         '        {WG_BATCH_PACKETS, "wg_batch_packets"},')
+    if profile_enabled:
+        profile = here / "c6_live_profile.c"
+        edit(profile, '{LIVE_SDIO_WAIT, "sdio_credit_wait_us"},',
+             '{LIVE_SDIO_WAIT, "sdio_credit_wait_us"},\n'
+             '        {WG_BATCH_LOCK_WAIT, "wg_batch_lock_wait_us"},\n'
+             '        {WG_BATCH_PACKETS, "wg_batch_packets"},')
 
     wireguard = src / "wireguardif.c"
     edit(wireguard, '#include "wireguardif.h"',

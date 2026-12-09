@@ -23,6 +23,32 @@ enum offload_operation {
     OFFLOAD_OPENED,
     OFFLOAD_DATA,
     OFFLOAD_END,
+    OFFLOAD_WIFI_CONFIG,
+    OFFLOAD_AUTH_KEY,
+    OFFLOAD_WIFI_STATUS,
+    OFFLOAD_AUTH_STATUS,
+    OFFLOAD_CONFIG_REPLY,
+    OFFLOAD_WAKE_ARM,
+    OFFLOAD_WAKE_UPTIME,
+};
+
+enum {
+    OFFLOAD_AUTH_MAX = 191,
+    OFFLOAD_WAKE_DELAY_MIN_MS = 250,
+    OFFLOAD_WAKE_DELAY_MAX_MS = 10000,
+};
+
+typedef struct {
+    char ssid[33];
+    char password[65];
+} offload_wifi_config_t;
+
+enum offload_config_status {
+    OFFLOAD_CONFIG_IDLE,
+    OFFLOAD_CONFIG_WORKING,
+    OFFLOAD_CONFIG_CONNECTED,
+    OFFLOAD_CONFIG_FAILED,
+    OFFLOAD_CONFIG_KEY_NEEDED,
 };
 
 typedef struct {

@@ -18,6 +18,8 @@
 
 static StreamBufferHandle_t stream;
 static QueueHandle_t replies;
+static QueueHandle_t config_replies;
+static _Atomic uint32_t config_active;
 static SemaphoreHandle_t receive_lock;
 static SemaphoreHandle_t credit_buffer_free;
 static offload_credit_t credit_packet;
@@ -53,7 +55,10 @@ void guition_bulk_rx(const uint8_t *data, size_t length)
     offload_header_t header;
     memcpy(&header, data, sizeof(header));
     size_t payload = length - sizeof(header);
-    if (header.session && header.session == atomic_load(&active)) {
+    if (header.op == OFFLOAD_CONFIG_REPLY && !payload && header.session &&
+        header.session == atomic_load(&config_active)) {
+        xQueueOverwrite(config_replies, &header.value);
+    } else if (header.session && header.session == atomic_load(&active)) {
         if (header.op == OFFLOAD_OPENED && payload == sizeof(int64_t)) {
             int64_t epoch;
             memcpy(&epoch, data + sizeof(header), sizeof(epoch));
@@ -88,9 +93,10 @@ esp_err_t p4_sdio_socket_init(void)
     }
     stream = xStreamBufferCreate(OFFLOAD_WINDOW, 1);
     replies = xQueueCreate(1, sizeof(uint16_t));
+    config_replies = xQueueCreate(1, sizeof(uint16_t));
     receive_lock = xSemaphoreCreateMutex();
     credit_buffer_free = xSemaphoreCreateBinary();
-    if (stream && replies && receive_lock && credit_buffer_free) {
+    if (stream && replies && config_replies && receive_lock && credit_buffer_free) {
         xSemaphoreGive(credit_buffer_free);
         if (xTaskCreate(send_credits, "sdio_credit", 3072, NULL, 3, &credit_task) == pdPASS) {
             return ESP_OK;
@@ -103,6 +109,10 @@ esp_err_t p4_sdio_socket_init(void)
     if (replies) {
         vQueueDelete(replies);
         replies = NULL;
+    }
+    if (config_replies) {
+        vQueueDelete(config_replies);
+        config_replies = NULL;
     }
     if (receive_lock) {
         vSemaphoreDelete(receive_lock);
@@ -124,8 +134,37 @@ static int send_command(uint32_t session, uint16_t op, uint16_t value, const voi
     if (length) {
         memcpy(command.body, data, length);
     }
-    return esp_hosted_send_custom_data(OFFLOAD_CONTROL, (const uint8_t *)&command,
-                                       sizeof(command.header) + length) == ESP_OK ? 0 : EIO;
+    const int result = esp_hosted_send_custom_data(OFFLOAD_CONTROL, (const uint8_t *)&command,
+                                                   sizeof(command.header) + length) == ESP_OK ? 0 : EIO;
+    if (op == OFFLOAD_WIFI_CONFIG || op == OFFLOAD_AUTH_KEY) {
+        volatile uint8_t *body = command.body;
+        for (size_t i = 0; i < length; ++i) {
+            body[i] = 0;
+        }
+    }
+    return result;
+}
+
+int p4_sdio_configure(uint16_t op, const void *data, size_t size)
+{
+    static uint32_t serial;
+    if (!config_replies) {
+        return -ENOTCONN;
+    }
+    if (size > OFFLOAD_WRITE_MAX) {
+        return -EINVAL;
+    }
+    xQueueReset(config_replies);
+    if (++serial == 0) {
+        ++serial;
+    }
+    atomic_store(&config_active, serial);
+    uint16_t reply;
+    const int err = send_command(serial, op, 0, data, size);
+    const bool got_reply = !err &&
+        xQueueReceive(config_replies, &reply, pdMS_TO_TICKS(750)) == pdTRUE;
+    atomic_store(&config_active, 0);
+    return got_reply ? (int16_t)reply : -(err ? err : ETIMEDOUT);
 }
 
 static void release_credit_buffer(void *packet)
