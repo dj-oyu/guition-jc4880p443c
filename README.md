@@ -1,8 +1,40 @@
 # GUITION JC4880P443C_I_W firmware
 
-The current hardware build runs the Tailscale-compatible client and TCP sockets on the ESP32-C6. The ESP32-P4 receives the TCP stream over ESP-Hosted SDIO and decodes and displays MJPEG. The C6 batches up to four authenticated WireGuard packets into lwIP and precomputes single-use handshake public keys on the LP core. The HP core handles a handshake if no precomputed key is ready.
+Firmware for the GUITION JC4880P443C_I_W touchscreen board. The ESP32-P4
+runs the display, touch interface, and applications. The ESP32-C6 runs
+Wi-Fi, a Tailscale-compatible client, and TCP sockets. The two chips
+exchange application data over ESP-Hosted SDIO.
 
-The combined build averaged 6.97 Mbps on a live camera over a direct tailnet path. The median displayed frame interval was 49.6 ms. Across four observed rekeys, the longest intervals around the exchanges were 132.3, 115.8, 99.2, and 82.7 ms.
+## Features
+
+- **Camera viewer.** Play MJPEG streams over HTTP or HTTPS from the LAN or
+  tailnet. The P4 uses its hardware JPEG decoder and displays the video on
+  the 800 × 480 touchscreen. Tap to show bandwidth and FPS, then drag the
+  overlay to reposition it.
+- **Network offload.** P4 applications use the same socket transport for
+  LAN and tailnet connections. The C6 terminates WireGuard, batches up to
+  four authenticated packets into lwIP, and uses its LP core to precompute
+  X25519 handshake public keys. The C6 main core handles the handshake if no
+  precomputed key is ready.
+- **On-device settings.** Configure 2.4 GHz Wi-Fi and enroll in a tailnet
+  from the touchscreen. Settings also provides brightness, camera overlay,
+  and power controls.
+- **Timed standby.** Lock the screen manually or after a configurable
+  period of inactivity on the home screen. The P4 starts in Light-sleep
+  and moves to Deep-sleep after a second configurable delay. The P4's LP
+  core checks for touch in Deep-sleep while the C6 keeps Wi-Fi and the
+  tailnet session active.
+- **Zero Wire RSS reader.** Read Cloudflare Radar advisories in a
+  two-window interface drawn with mu. The reader supports headline
+  rotation, article selection, and full-text scrolling. Scrolling redraws
+  the affected area of the display.
+
+## Hardware benchmark
+
+One live-camera run over a direct tailnet connection averaged 6.97 Mbps.
+The median interval between displayed frames was 49.6 ms. The longest
+intervals around four observed WireGuard rekeys were 132.3, 115.8, 99.2,
+and 82.7 ms.
 
 ## Current P4/C6 build
 
