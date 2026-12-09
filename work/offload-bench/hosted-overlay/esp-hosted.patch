@@ -1,0 +1,87 @@
+diff --git a/host/drivers/transport/sdio/sdio_drv.c b/host/drivers/transport/sdio/sdio_drv.c
+index 4b1d858..d3c405b 100644
+--- a/host/drivers/transport/sdio/sdio_drv.c
++++ b/host/drivers/transport/sdio/sdio_drv.c
+@@ -189,6 +189,8 @@ static hosted_mempool_t * buf_mp_g;
+ 
+ extern transport_channel_t *chan_arr[ESP_MAX_IF];
+ 
++extern void guition_bulk_rx(const uint8_t *data, size_t length) __attribute__((weak));
++
+ static void * sdio_handle = NULL;
+ static void * sdio_read_thread;
+ static void * sdio_process_rx_thread;
+@@ -1497,6 +1499,8 @@ static void sdio_process_rx_task(void const* pvParameters)
+ 			sdio_start_write_thread = true;
+ 		} else if (buf_handle->if_type == ESP_HCI_IF) {
+ 			hci_rx_handler(buf_handle->payload, buf_handle->payload_len);
++		} else if (buf_handle->if_type == ESP_TEST_IF && guition_bulk_rx) {
++			guition_bulk_rx(buf_handle->payload, buf_handle->payload_len);
+ 		} else if (buf_handle->if_type == ESP_TEST_IF) {
+ #if TEST_RAW_TP
+ 			update_test_raw_tp_rx_len(buf_handle->payload_len +
+diff --git a/slave/CMakeLists.txt b/slave/CMakeLists.txt
+index 673a75e..6128f17 100644
+--- a/slave/CMakeLists.txt
++++ b/slave/CMakeLists.txt
+@@ -20,9 +20,9 @@ if(PROJECT_VERSION_MATCH)
+ endif()
+ 
+ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+-list(APPEND EXCLUDE_COMPONENTS lwip esp_netif)
+ 
+-set(COMPONENTS esp_timer esptool_py bootloader main nvs_flash esp_rom esp_wifi protocomm driver mqtt wpa_supplicant wifi_provisioning esp_driver_sdio esp_pm openthread app_update)
++
++set(COMPONENTS esp_http_client esp_netif lwip esp_timer esptool_py bootloader main nvs_flash esp_rom esp_wifi protocomm driver mqtt wpa_supplicant wifi_provisioning esp_driver_sdio esp_pm openthread app_update)
+ 
+ #list(APPEND COMPONENTS esp_gdbstub) # in case gdbstub needed
+ project(network_adapter)
+@@ -60,3 +60,4 @@ endif()
+ message(*************************************************************************************)
+ message("                    Building ESP-Hosted-MCU FW :: ${PROJECT_VER} ")
+ message(*************************************************************************************)
++
+diff --git a/slave/main/CMakeLists.txt b/slave/main/CMakeLists.txt
+index 830cc8e..bf6f681 100644
+--- a/slave/main/CMakeLists.txt
++++ b/slave/main/CMakeLists.txt
+@@ -98,6 +98,9 @@ endif()
+ list(APPEND COMPONENT_ADD_INCLUDEDIRS "${common_dir}/utils")
+ list(APPEND COMPONENT_SRCS "${common_dir}/utils/esp_hosted_cli.c")
+ 
++if(NOT CONFIG_ESP_HOSTED_COPROCESSOR_APP_MAIN)
++    list(APPEND COMPONENT_SRCS c6_offload.c mjpeg_probe.c c6_phase.c)
++endif()
+ register_component()
+ 
+ # Add directory of protocomm_priv.h to include paths
+@@ -113,3 +116,5 @@ if(DEFINED ENV{ESP_HOSTED_CI_PEDANTIC})
+ 		-Werror=unused-but-set-variable -Werror=unused-function
+ 		$<$<COMPILE_LANGUAGE:C>:-Wstrict-prototypes>)
+ endif()
++
++
+diff --git a/slave/main/esp_hosted_coprocessor.c b/slave/main/esp_hosted_coprocessor.c
+index 850f7f9..1318b6a 100644
+--- a/slave/main/esp_hosted_coprocessor.c
++++ b/slave/main/esp_hosted_coprocessor.c
+@@ -91,6 +91,19 @@ volatile uint8_t softap_started = 0;
+ 
+ interface_context_t *if_context = NULL;
+ interface_handle_t *if_handle = NULL;
++
++esp_err_t guition_bulk_send(uint8_t *data, size_t length)
++{
++	if (!if_handle || !if_context || !datapath || length > 1476) {
++		return ESP_ERR_INVALID_STATE;
++	}
++	interface_buffer_handle_t buffer = {
++		.if_type = ESP_TEST_IF,
++		.payload = data,
++		.payload_len = length,
++	};
++	return if_context->if_ops->write(if_handle, &buffer) == (int)length ? ESP_OK : ESP_FAIL;
++}
+ slave_config_t slv_cfg_g;
+ slave_state_t  slv_state_g;
+ 

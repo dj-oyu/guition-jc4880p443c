@@ -1,0 +1,8 @@
+dependencies:
+  idf: ">=5.5.4,<6"
+  espressif/esp_hosted: "==2.7.0"
+  espressif/esp_wifi_remote: "==1.2.2"
+  microlink:
+    git: https://github.com/CamM2325/microlink.git
+    path: components/microlink
+    version: ebfd26ac770422f84492756efc298a11363d0f30

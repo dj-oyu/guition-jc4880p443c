@@ -1,0 +1,4 @@
+dependencies:
+  espressif/esp_hosted:
+    override_path: ../local/espressif__esp_hosted
+  espressif/esp_wifi_remote: "==1.3.1"

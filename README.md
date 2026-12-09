@@ -1,0 +1,69 @@
+# GUITION JC4880P443C_I_W firmware
+
+The current hardware build runs the Tailscale-compatible client and TCP sockets on the ESP32-C6. The ESP32-P4 receives the TCP stream over ESP-Hosted SDIO and decodes and displays MJPEG. The C6 batches up to four authenticated WireGuard packets into lwIP and precomputes single-use handshake public keys on the LP core. The HP core handles a handshake if no precomputed key is ready.
+
+The combined build averaged 6.97 Mbps on a live camera over a direct tailnet path. The median displayed frame interval was 49.6 ms. Across four observed rekeys, the longest intervals around the exchanges were 132.3, 115.8, 99.2, and 82.7 ms.
+
+## Current P4/C6 build
+
+`firmware/socket-offload` contains the application sources. The checked-in build hooks under `work/offload-bench` use the existing Windows ESP-IDF workspace layout. Both commands run from the repository root with Python and PowerShell 7. The SDK checkouts, component cache, and tools are local dependencies.
+
+| Local checkout | Tested upstream revision |
+| --- | --- |
+| `work/idf554` | Espressif ESP-IDF `735507283d5b2f9fb363a1901172dbd9e847945d` |
+| `work/hosted-2.13.1` | Espressif ESP-Hosted-MCU `0e8d0e3f0c2723deaf15441200cb4d8c53fea230` |
+| `work/microlink` | CamM2325 MicroLink `ebfd26ac770422f84492756efc298a11363d0f30` |
+
+On a fresh workspace, initialize the ESP-IDF submodules and install the tools in `work/idf-tools` as expected by `work/offload-bench/optimize/build-bulk.ps1`. Apply `work/offload-bench/hosted-overlay/esp-hosted.patch` from the root of the ESP-Hosted checkout and copy the overlay's `slave/main` files into that checkout. For P4, place the ESP-Hosted 2.13.1 registry component in `work/offload-bench/p4-bulk/local/espressif__esp_hosted` and copy the patched `host/drivers/transport/sdio/sdio_drv.c` into it. The P4 panel build reads the ST7701 initialization sequence from GUITION's ESP-IDF 5.5.4 `video_lcd_display` sample under `official-assets/1-Demo/idf_examples/ESP-IDF_5.5.4`.
+
+The C6 build uses an untracked `work/offload-bench/optimize/c6-packet.sdkconfig` if present. Otherwise it uses the checked-in example with empty Wi-Fi fields. Keep device-specific settings and credentials in your local setup.
+
+```powershell
+python -B work/offload-bench/phases/build-vpn.py --tls --rx-profile --split-wg-udp --fast-crypto --pbuf-queue --ram-profile --lean-control --dynamic-tls --trim-stacks --stream-mode --align-1536 --tcp-window=23040 --tcp-mailbox=32 --c6-sink --aead-profile --rx-buffer-reuse --rv32-chacha --raw-udp-queue --plaintext-pool --poly1305-bench --chacha-io --compact-relay --pool-sizing --direct-sdio-tx --cpu-profile --poly1305-aligned --lwip-chacha-tune --socket-offload --lp-x25519 --wg-rx-batch --live-socket-profile
+python -B work/offload-bench/phases/dma_profile.py p4 --long --stream --fenced --hold4 --limit-cmd53 --sample-phase1 --pie-copy --compact-relay --panel-mjpeg --dma-counts --borrow-rx --rx-pool-backpressure --hardware --socket-offload --socket-rx-profile --socket-uncached-desc --socket-batched-rx-sync --frame-timing
+```
+
+The app images are `work/offload-bench/bulk-c6-build/network_adapter.bin` and `work/offload-bench/bulk-p4-build/offload_sink.bin`. The build scripts also generate merged images for the bench.
+
+## Earlier P4 tailnet prototype
+
+An ESP-IDF application for the ESP32-P4 rev3.x. The P4 runs [MicroLink](https://github.com/CamM2325/microlink), a third-party Tailscale-compatible client. The ESP32-C6 provides Wi-Fi over ESP-Hosted SDIO in Packet Mode. This is an independent prototype for validating the native client before integrating it into the display and media application.
+
+The initial pairing uses ESP-Hosted 2.7.0 on both sides. GUITION's stock C6 reports 2.3.2, and compatibility with the prototype has not been established. Moving the client or network processing to the C6 is a separate experiment.
+
+## Build
+
+With ESP-IDF v5.5.4 activated:
+
+```text
+cd firmware/tailnet-p4
+idf.py set-target esp32p4
+idf.py menuconfig
+idf.py build
+```
+
+In **GUITION tailnet**, set the Wi-Fi credentials locally. By default the app connects to Wi-Fi, initializes MicroLink, reports available memory, and stops without requesting tailnet registration. To test enrollment, enable **Connect to the Tailscale control plane** and **Print interactive login URL on the local serial console**. The app synchronizes the clock before TLS. Open the resulting URL to approve the device and check for `Tailnet connected` and the assigned address. Treat the login URL, local configuration, and configured build artifacts as private. MicroLink keeps the node identity in NVS.
+
+For an emulator run, use the ESP-IDF merged flash image and matching ELF with an ESP-Hosted C6 `network_adapter` image and its ELF. Start the C6 SDIO peer first, then the P4 host. The P4 configuration selects GPIO54 for the active-high C6 reset and expects 32 MiB PSRAM. See [Espressif's hosted emulation guide](https://github.com/espressif/esp-emulator/blob/main/docs/guides/HOSTED.md).
+
+## MJPEG reference measurement
+
+On a computer that can reach the camera endpoint, run:
+
+```text
+python tools/mjpeg_probe.py "https://camera.example:8080/stream" --seconds 15 --runs 3
+```
+
+The probe validates HTTPS normally and reports JPEG payload throughput, frame rate, first-frame time, and frame spacing. It does not write image data to disk. Use the same stream settings for P4 comparisons. Measure P4 receive throughput separately from JPEG decoding and display, and record whether the tailnet traffic used a direct or relayed path.
+
+### Plain HTTP control
+
+Generate a short synthetic clip and loop it at 30 fps over local HTTP:
+
+```text
+mkdir work
+ffmpeg -f lavfi -i "testsrc2=size=768x432:rate=30" -vf "noise=alls=10:allf=t+u" -t 2 -vcodec mjpeg -qscale 3 -f mpjpeg work/sample.mjpeg
+python tools/mjpeg_serve.py work/sample.mjpeg
+```
+
+In another terminal, measure `http://127.0.0.1:18083/stream` with `tools/mjpeg_probe.py`. With both the server and ESP-EMU in the same Linux environment, set **Plain HTTP MJPEG benchmark URL** to `http://192.168.4.1:18083/stream` in the P4 configuration. This is the gateway address seen by the P4 through the C6 emulator's `--net user` backend. The P4 reports timing for 360 complete frames by default. Set **MJPEG frames to receive** to shorten a profiling run. The `PROFILE` line reports total time in HTTP read calls alongside total body time. This mode measures reception and multipart parsing; it does not decode or display the JPEGs.
