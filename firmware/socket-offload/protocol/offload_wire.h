@@ -4,6 +4,7 @@
 
 /* The P4 and C6 both use little-endian, 32-bit-aligned fields on SDIO. */
 enum {
+    OFFLOAD_START = 0x4d4a5001,
     OFFLOAD_CONTROL = 0x534f4301,
     OFFLOAD_HOST_MAX = 253,
     OFFLOAD_WINDOW = 32768,

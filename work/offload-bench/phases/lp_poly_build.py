@@ -2,6 +2,7 @@
 
 
 def instrument(host, component, app, here, edit):
+    worker_dir = app / "experiments"
     edit(host / "CMakeLists.txt", "project(network_adapter)",
          "list(APPEND COMPONENTS ulp)\nproject(network_adapter)")
     cmake = host / "main/CMakeLists.txt"
@@ -12,13 +13,14 @@ def instrument(host, component, app, here, edit):
     current = text[begin:end]
     edit(cmake, current, current + f"""
 target_compile_definitions(${{COMPONENT_LIB}} PRIVATE GUITION_LP_POLY)
-target_sources(${{COMPONENT_LIB}} PRIVATE "{(app / 'lp_poly.c').as_posix()}")
+target_include_directories(${{COMPONENT_LIB}} PRIVATE "{worker_dir.as_posix()}")
+target_sources(${{COMPONENT_LIB}} PRIVATE "{(worker_dir / 'lp_poly.c').as_posix()}")
 ulp_embed_binary(guition_lp_poly
-    "{(app / 'lp_poly_worker.c').as_posix()};{(here / 'chacha_rv32.S').as_posix()}"
-    "{(app / 'lp_poly.c').as_posix()}")
+    "{(worker_dir / 'lp_poly_worker.c').as_posix()};{(here / 'chacha_rv32.S').as_posix()}"
+    "{(worker_dir / 'lp_poly.c').as_posix()}")
 """.rstrip())
 
-    header = (app / "lp_poly.h").as_posix()
+    header = (worker_dir / "lp_poly.h").as_posix()
     wg = component / "components/wireguard_lwip/src"
     edit(wg / "wireguardif.c", "static void wireguardif_process_data_message(",
          f'#include "{header}"\n' + PREFETCH + "\nstatic void wireguardif_process_data_message(")

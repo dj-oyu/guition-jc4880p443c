@@ -8,21 +8,21 @@ def instrument(host, work, here, app, edit):
     edit(cmake, "register_component()", "register_component()\n"
          f'target_sources(${{COMPONENT_LIB}} PRIVATE "{(here / "c6_live_profile.c").as_posix()}")\n'
          f'target_include_directories(${{COMPONENT_LIB}} PRIVATE "{here.as_posix()}")')
-    app_main = app / "c6_socket_app.c"
+    app_main = app / "app/c6_socket_app.c"
     edit(app_main, '            ESP_LOGI(TAG, "Tailscale connected");',
          '            extern void guition_c6_live_profile_start(void);\n'
          '            guition_c6_live_profile_start();\n'
          '            ESP_LOGI(TAG, "Tailscale connected");')
-    service = app / "c6_socket_service.c"
+    service = app / "services/c6_socket_service.c"
     edit(service, '#include "c6_socket_service.h"', '#include "c6_socket_service.h"\n#include "vpn_rx_profile.h"')
     anchor = "            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);"
-    edit(service, anchor, "            const uint32_t blocked = stream_open ? vpn_probe_start() : 0;\n"
+    edit(service, anchor, "            const uint32_t blocked = session.open ? vpn_probe_start() : 0;\n"
          + anchor + "\n            vpn_probe_stop(LIVE_SDIO_WAIT, blocked);")
-    anchor = "        int count = c6_tcp_target_read(&target, header + 1, available, 20);"
+    anchor = "        int count = c6_tcp_target_read(&session.target, header + 1, available, 20);"
     edit(service, anchor, "        const uint32_t started = vpn_probe_start();\n"
          + anchor + "\n        vpn_probe_stop(count == -2 ? LIVE_WAIT : LIVE_READ, started);")
-    edit(service, "                credit -= count;",
-         "                vpn_probe_count(LIVE_APP_BYTES, count);\n                credit -= count;")
+    edit(service, "                session.credit -= count;",
+         "                vpn_probe_count(LIVE_APP_BYTES, count);\n                session.credit -= count;")
     tcp = work / "idf554/components/lwip/lwip/src/core/tcp_in.c"
     signature = "void\ntcp_input(struct pbuf *p, struct netif *inp)"
     edit(tcp, signature, f'#include "{header.as_posix()}"\n\n'

@@ -18,7 +18,6 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "frame_wire.h"
 #include "p4_panel.h"
 
 enum { WIDTH = 480, HEIGHT = 800, FRAME_BYTES = WIDTH * HEIGHT * 2, BUFFER_COUNT = 3,
@@ -244,8 +243,8 @@ esp_err_t panel_video_init(void)
     ESP_RETURN_ON_FALSE(pixels, ESP_ERR_NO_MEM, TAG, "JPEG pixel buffer");
     for (unsigned i = 0; i < BUFFER_COUNT; ++i) {
         size_t capacity;
-        uint8_t *buffer = jpeg_alloc_decoder_mem(MAX_JPEG, &input, &capacity);
-        ESP_RETURN_ON_FALSE(buffer && capacity >= MAX_JPEG, ESP_ERR_NO_MEM, TAG, "JPEG input buffer");
+        uint8_t *buffer = jpeg_alloc_decoder_mem(P4_PANEL_JPEG_CAPACITY, &input, &capacity);
+        ESP_RETURN_ON_FALSE(buffer && capacity >= P4_PANEL_JPEG_CAPACITY, ESP_ERR_NO_MEM, TAG, "JPEG input buffer");
         xQueueSend(available, &buffer, 0);
     }
     return xTaskCreatePinnedToCore(render_task, "mjpeg_lcd", 6144, NULL, 5, NULL, 1) == pdPASS

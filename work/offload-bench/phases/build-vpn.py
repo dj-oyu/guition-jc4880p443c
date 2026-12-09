@@ -461,7 +461,7 @@ CONFIG_ML_FILTER_MAX_ENTRIES=64
         main = host / "main"
         source = work.parent / "firmware/socket-offload"
         from c6_netmap_build import instrument as instrument_netmap
-        instrument_netmap(local_ml, source, edit)
+        instrument_netmap(local_ml, source / "services", edit)
         coprocessor = main / "esp_hosted_coprocessor.c"
         anchor = "static void process_rx_pkt(interface_buffer_handle_t *buf_handle)"
         edit(coprocessor, anchor,
@@ -484,10 +484,16 @@ CONFIG_ML_FILTER_MAX_ENTRIES=64
                  "#define vpn_probe_start() 0u\n"
                  "#define vpn_probe_stop(stage, value) ((void)sizeof(stage), (void)sizeof(value))\n"
                  "#define vpn_probe_count(stage, value) ((void)sizeof(stage), (void)sizeof(value))")
+        sources = (
+            "app/c6_socket_app.c", "services/c6_socket_service.c", "services/c6_tcp_target.c",
+            "platform/guition/c6_sdio_link.c", "platform/guition/usb_config_line.c",
+        )
+        includes = ("services", "platform/guition", "protocol")
         edit(main / "CMakeLists.txt", "register_component()", "register_component()\n"
-             'target_sources(${COMPONENT_LIB} PRIVATE ' + ' '.join(f'"{(source / name).as_posix()}"' for name in
-                 ("c6_socket_app.c", "c6_socket_service.c", "c6_tcp_target.c", "usb_config_line.c")) + ")\n"
-             f'target_include_directories(${{COMPONENT_LIB}} PRIVATE "{source.as_posix()}")')
+             "target_sources(${COMPONENT_LIB} PRIVATE " +
+             " ".join(f'"{(source / name).as_posix()}"' for name in sources) + ")\n"
+             "target_include_directories(${COMPONENT_LIB} PRIVATE " +
+             " ".join(f'"{(source / name).as_posix()}"' for name in includes) + ")")
         if lp_poly_key:
             from lp_poly_build import instrument as instrument_lp_poly
             instrument_lp_poly(host, local_ml, source, here, edit)

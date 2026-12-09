@@ -1,6 +1,7 @@
 """Replace the LP key worker with a scoped pbuf copy experiment."""
 
 def instrument(host, work, component, app, here, edit):
+    worker_dir = app / "experiments"
     edit(host / "CMakeLists.txt", "project(network_adapter)",
          "list(APPEND COMPONENTS ulp)\nproject(network_adapter)")
     cmake = host / "main/CMakeLists.txt"
@@ -10,21 +11,22 @@ def instrument(host, work, component, app, here, edit):
     current = text[begin:end]
     edit(cmake, current, current + f"""
 target_compile_definitions(${{COMPONENT_LIB}} PRIVATE GUITION_LP_COPY)
-target_sources(${{COMPONENT_LIB}} PRIVATE "{(app / 'lp_copy.c').as_posix()}")
+target_include_directories(${{COMPONENT_LIB}} PRIVATE "{worker_dir.as_posix()}")
+target_sources(${{COMPONENT_LIB}} PRIVATE "{(worker_dir / 'lp_copy.c').as_posix()}")
 ulp_embed_binary(guition_lp_copy
-    "{(app / 'lp_copy_worker.c').as_posix()}"
-    "{(app / 'lp_copy.c').as_posix()}")
+    "{(worker_dir / 'lp_copy_worker.c').as_posix()}"
+    "{(worker_dir / 'lp_copy.c').as_posix()}")
 """.rstrip())
-    c6_app = app / "c6_socket_app.c"
+    c6_app = app / "app/c6_socket_app.c"
     edit(c6_app, "#include \"usb_config_line.h\"",
          "#include \"usb_config_line.h\"\n#include \"lp_copy.h\"")
     edit(c6_app, "    const microlink_config_t config = {",
          "    lp_copy_start();\n    const microlink_config_t config = {")
-    service = app / "c6_socket_service.c"
+    service = app / "services/c6_socket_service.c"
     edit(service, '#include "c6_socket_service.h"',
          '#include "c6_socket_service.h"\n#include "lp_copy.h"')
-    edit(service, "            esp_err_t sent = bench_sdio_tx_commit",
-         "            lp_copy_record_sdio_ready();\n            esp_err_t sent = bench_sdio_tx_commit")
+    edit(service, "            esp_err_t sent = c6_sdio_tx_commit",
+         "            lp_copy_record_sdio_ready();\n            esp_err_t sent = c6_sdio_tx_commit")
     profile = here / "c6_live_profile.c"
     edit(profile, "#include \"vpn_rx_profile.h\"",
          "#include \"vpn_rx_profile.h\"\n#include \"lp_copy.h\"")

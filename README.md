@@ -6,7 +6,20 @@ The combined build averaged 6.97 Mbps on a live camera over a direct tailnet pat
 
 ## Current P4/C6 build
 
-`firmware/socket-offload` contains the application sources. The checked-in build hooks under `work/offload-bench` use the existing Windows ESP-IDF workspace layout. Both commands run from the repository root with Python and PowerShell 7. The SDK checkouts, component cache, and tools are local dependencies.
+The hardware firmware is organized under `firmware/socket-offload`.
+
+| Layer | Responsibility |
+| --- | --- |
+| `app` | P4 camera viewer and C6 tailnet startup |
+| `services` | Socket sessions, TCP/TLS transport, and tailnet map handling |
+| `platform/guition` | ESP-Hosted SDIO, USB console, and panel drivers |
+| `platform/esp32c6` | LP-core X25519 worker and its host interface |
+| `protocol` | Shared P4/C6 wire layout |
+| `experiments` | Optional LP copy and per-packet Poly1305 experiments |
+
+`firmware/common` contains the reusable MJPEG parser. The socket service goes through the platform SDIO interface for sends and receives so that it can work with offload frames without handling DMA headers.
+
+The checked-in build hooks under `work/offload-bench` use the existing Windows ESP-IDF workspace layout. Both commands run from the repository root with Python and PowerShell 7. The SDK checkouts, component cache, and tools are local dependencies.
 
 | Local checkout | Tested upstream revision |
 | --- | --- |

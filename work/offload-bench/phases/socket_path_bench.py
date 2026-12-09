@@ -11,9 +11,9 @@ def instrument(viewer, transport, addresses, edit, rx_ab=False):
     edit(viewer, 'static const char *TAG = "mjpeg_viewer";',
          'static const char *TAG = "mjpeg_viewer";\nextern const char *bench_tcp_address;\n'
          'static int64_t bench_deadline;')
-    edit(viewer, "    while (result == ESP_OK && parse_frame_length(&reader, boundary, &length)) {",
+    edit(viewer, "    while (result == ESP_OK && mjpeg_read_frame_header(&reader, boundary, P4_PANEL_JPEG_CAPACITY, &length)) {",
          "    while (result == ESP_OK && (!bench_deadline || esp_timer_get_time() < bench_deadline) &&\n"
-         "           parse_frame_length(&reader, boundary, &length)) {")
+         "           mjpeg_read_frame_header(&reader, boundary, P4_PANEL_JPEG_CAPACITY, &length)) {")
     if rx_ab:
         edit(viewer, 'static int64_t bench_deadline;',
              'static int64_t bench_deadline;\nstatic int64_t bench_stream_us;')

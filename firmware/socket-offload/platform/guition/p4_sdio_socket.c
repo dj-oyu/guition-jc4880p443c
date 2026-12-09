@@ -5,6 +5,8 @@
 #include <string.h>
 #include <sys/time.h>
 
+#include "esp_check.h"
+#include "esp_hosted.h"
 #include "esp_hosted_misc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -70,6 +72,13 @@ void guition_bulk_rx(const uint8_t *data, size_t length)
         }
     }
     xSemaphoreGive(receive_lock);
+}
+
+esp_err_t p4_sdio_link_start(void)
+{
+    ESP_RETURN_ON_ERROR(esp_hosted_init(), "sdio_socket", "Initialize ESP-Hosted");
+    ESP_RETURN_ON_ERROR(esp_hosted_connect_to_slave(), "sdio_socket", "Connect to C6");
+    return esp_hosted_send_custom_data(OFFLOAD_START, NULL, 0);
 }
 
 esp_err_t p4_sdio_socket_init(void)

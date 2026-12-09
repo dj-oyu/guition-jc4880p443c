@@ -17,6 +17,8 @@ typedef struct {
 /* Called by the stream reader. Clears interval counters. */
 p4_sdio_socket_stats_t p4_sdio_socket_take_stats(void);
 
+esp_err_t p4_sdio_link_start(void);
+
 /* The host transport currently admits one open TCP stream. */
 esp_err_t p4_sdio_socket_init(void);
 int p4_sdio_socket_open(const char *host, uint16_t port, unsigned timeout_ms);

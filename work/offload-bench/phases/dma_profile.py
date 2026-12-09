@@ -307,11 +307,12 @@ static uint32_t relay_offset, relay_packets;""")
 """ + anchor)
             main = bench / "p4-bulk/main"
             source = work.parent / "firmware/socket-offload"
+            common = source.parent / "common"
             edit(main / "p4_sink.c", (main / "p4_sink.c").read_text(encoding="utf-8"),
-                 (source / "p4_socket_viewer.c").read_text(encoding="utf-8"))
+                 (source / "app/p4_socket_viewer.c").read_text(encoding="utf-8"))
             if socket_path_bench:
                 from socket_path_bench import instrument as instrument_path_bench
-                instrument_path_bench(main / "p4_sink.c", source / "p4_socket_transport.c", socket_path_bench, edit, rx_ab=socket_rx_ab)
+                instrument_path_bench(main / "p4_sink.c", source / "services/p4_socket_transport.c", socket_path_bench, edit, rx_ab=socket_rx_ab)
                 label += "-path-bench"
             if socket_rx_profile:
                 from sdio_timeline import instrument_socket_rx
@@ -334,11 +335,15 @@ static uint32_t relay_offset, relay_packets;""")
                     from sdio_uncached_rx import instrument_batched_rx_sync
                     instrument_batched_rx_sync(bench, driver, edit)
                     label += "-batched-rx-sync"
+            sources = (
+                source / "platform/guition/p4_sdio_socket.c", source / "platform/guition/usb_config_line.c",
+                source / "services/p4_socket_transport.c", common / "mjpeg_multipart.c",
+            )
+            includes = (source / "services", source / "protocol", common)
             edit(main / "CMakeLists.txt", 'SRCS "p4_sink.c"',
-                 'SRCS "p4_sink.c" ' + ' '.join(f'"{(source / name).as_posix()}"' for name in
-                                              ("p4_sdio_socket.c", "p4_socket_transport.c", "usb_config_line.c")))
+                 'SRCS "p4_sink.c" ' + " ".join(f'"{path.as_posix()}"' for path in sources))
             edit(main / "CMakeLists.txt", 'INCLUDE_DIRS "."',
-                 f'INCLUDE_DIRS "." "{source.as_posix()}"')
+                 'INCLUDE_DIRS "." ' + " ".join(f'"{path.as_posix()}"' for path in includes))
             edit(main / "CMakeLists.txt", "PRIV_REQUIRES ", "PRIV_REQUIRES esp_http_client esp_driver_usb_serial_jtag mbedtls tcp_transport ")
             edit(bench / "optimize/p4-tick.sdkconfig",
                  "# CONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT is not set",

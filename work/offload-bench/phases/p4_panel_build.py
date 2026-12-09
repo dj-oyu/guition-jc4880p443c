@@ -3,6 +3,7 @@
 
 def instrument(bench, phase, edit):
     here = bench / "phases"
+    platform = bench.parents[1] / "firmware/socket-offload/platform/guition"
     main = phase.parent
     official = bench.parents[1] / "official-assets/1-Demo/idf_examples/ESP-IDF_5.5.4/video_lcd_display/main/app_lcd.c"
     original = official.read_text(encoding="utf-8")
@@ -22,7 +23,7 @@ def instrument(bench, phase, edit):
     cmake = main / "CMakeLists.txt"
     edit(cmake, "PRIV_REQUIRES esp_timer", "PRIV_REQUIRES esp_lcd esp_driver_jpeg esp_driver_ppa esp_driver_gpio esp_hw_support esp_mm esp_timer")
     edit(cmake, 'SRCS "p4_sink.c"',
-         f'SRCS "p4_sink.c" "{(here / "p4_panel.c").as_posix()}" INCLUDE_DIRS "." "{here.as_posix()}"')
+         f'SRCS "p4_sink.c" "{(platform / "p4_panel.c").as_posix()}" INCLUDE_DIRS "." "{platform.as_posix()}" "{here.as_posix()}"')
     edit(main / "p4_sink.c", '#include "p4_phase.h"', '#include "p4_panel.h"\n#include "p4_phase.h"')
     edit(main / "p4_sink.c", "    ESP_ERROR_CHECK(nvs_flash_init());",
          "    ESP_ERROR_CHECK(nvs_flash_init());\n    ESP_ERROR_CHECK(panel_video_init());")

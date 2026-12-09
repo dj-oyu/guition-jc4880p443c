@@ -2,6 +2,7 @@
 
 
 def instrument(host, component, app, edit):
+    worker_dir = app / "platform/esp32c6"
     edit(host / "CMakeLists.txt", "project(network_adapter)",
          "list(APPEND COMPONENTS ulp)\nproject(network_adapter)")
     cmake = host / "main/CMakeLists.txt"
@@ -11,20 +12,21 @@ def instrument(host, component, app, edit):
     current = text[begin:end]
     crypto = component / "components/wireguard_lwip/src/crypto/refc"
     edit(cmake, current, current + f"""
-target_sources(${{COMPONENT_LIB}} PRIVATE "{(app / 'lp_x25519.c').as_posix()}")
+target_include_directories(${{COMPONENT_LIB}} PRIVATE "{worker_dir.as_posix()}")
+target_sources(${{COMPONENT_LIB}} PRIVATE "{(worker_dir / 'lp_x25519.c').as_posix()}")
 ulp_embed_binary(guition_lp_x25519
-    "{(app / 'lp_x25519_worker.c').as_posix()};{(crypto / 'x25519.c').as_posix()}"
-    "{(app / 'lp_x25519.c').as_posix()}")
+    "{(worker_dir / 'lp_x25519_worker.c').as_posix()};{(crypto / 'x25519.c').as_posix()}"
+    "{(worker_dir / 'lp_x25519.c').as_posix()}")
 """.rstrip())
     # The embedded LP build does not inherit the parent component's includes.
-    worker = app / "lp_x25519_worker.c"
+    worker = worker_dir / "lp_x25519_worker.c"
     edit(worker, '#include "x25519.h"', f'#include "{(crypto / "x25519.h").as_posix()}"')
-    c6_app = app / "c6_socket_app.c"
+    c6_app = app / "app/c6_socket_app.c"
     edit(c6_app, '#include "usb_config_line.h"', '#include "usb_config_line.h"\n#include "lp_x25519.h"')
     edit(c6_app, "    nvs_handle_t storage;", "    lp_x25519_start();\n    nvs_handle_t storage;")
 
     wireguard = component / "components/wireguard_lwip/src/wireguard.c"
-    header = (app / "lp_x25519.h").as_posix()
+    header = (worker_dir / "lp_x25519.h").as_posix()
     edit(wireguard, '#include "wireguard.h"',
          '#include "wireguard.h"\n#include "esp_log.h"\n#include "esp_timer.h"\n'
          f'#include <inttypes.h>\n#include "{header}"')
@@ -39,7 +41,7 @@ ulp_embed_binary(guition_lp_x25519
 
 
 def instrument_rekey(component, app, edit):
-    target = app / "c6_tcp_target.c"
+    target = app / "services/c6_tcp_target.c"
     edit(target, '#include "c6_tcp_target.h"',
          '#include "c6_tcp_target.h"\n\nvoid guition_rekey_target(uint32_t peer_host_order);')
     edit(target, "        return target->tailnet ? 0 : ECONNREFUSED;",
