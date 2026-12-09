@@ -114,3 +114,10 @@ python tools/mjpeg_serve.py work/sample.mjpeg
 ```
 
 In another terminal, measure `http://127.0.0.1:18083/stream` with `tools/mjpeg_probe.py`. With both the server and ESP-EMU in the same Linux environment, set **Plain HTTP MJPEG benchmark URL** to `http://192.168.4.1:18083/stream` in the P4 configuration. This is the gateway address seen by the P4 through the C6 emulator's `--net user` backend. The P4 reports timing for 360 complete frames by default. Set **MJPEG frames to receive** to shorten a profiling run. The `PROFILE` line reports total time in HTTP read calls alongside total body time. This mode measures reception and multipart parsing; it does not decode or display the JPEGs.
+
+## License
+
+This project's code and documentation are licensed under the [MIT License](LICENSE).
+Third-party material retains its original license. This includes the
+[MIT-licensed mu renderer](firmware/components/mu_render/LICENSE) and the
+[bundled fonts under the SIL Open Font License 1.1](firmware/components/mu_render/assets/OFL.txt).
