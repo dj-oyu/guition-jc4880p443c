@@ -19,16 +19,35 @@
 #include "freertos/FreeRTOS.h"
 
 enum { BUTTON_SIZE = 48, BUTTON_MARGIN = 12, TILE_WIDTH = 214, TILE_HEIGHT = 180 };
-#define APP_TILE(x, y) { (x), (y), (x) + TILE_WIDTH - 1, (y) + TILE_HEIGHT - 1 }
-
-static const mu_area_t camera_tile = APP_TILE(48, 66);
-static const mu_area_t settings_tile = APP_TILE(293, 66);
+enum { HOME_COLUMNS = 3, HOME_LEFT = 48, HOME_TOP = 66, TILE_GAP_X = 31, TILE_GAP_Y = 20 };
+enum {
 #ifndef GUITION_NO_C6
-static const mu_area_t rss_tile = APP_TILE(538, 66);
+    HOME_CAMERA,
 #endif
-static const mu_area_t agent_tile = APP_TILE(48, 266);
+    HOME_SETTINGS,
+#ifndef GUITION_NO_C6
+    HOME_RSS,
+#endif
+    HOME_AGENT,
 #ifdef GUITION_PROBE_SFTP
-static const mu_area_t probe_tile = APP_TILE(293, 266);
+    HOME_PROBE,
+#endif
+};
+#define APP_TILE(slot) { \
+    .x1 = HOME_LEFT + ((slot) % HOME_COLUMNS) * (TILE_WIDTH + TILE_GAP_X), \
+    .y1 = HOME_TOP + ((slot) / HOME_COLUMNS) * (TILE_HEIGHT + TILE_GAP_Y), \
+    .x2 = HOME_LEFT + ((slot) % HOME_COLUMNS) * (TILE_WIDTH + TILE_GAP_X) + TILE_WIDTH - 1, \
+    .y2 = HOME_TOP + ((slot) / HOME_COLUMNS) * (TILE_HEIGHT + TILE_GAP_Y) + TILE_HEIGHT - 1, \
+}
+
+#ifndef GUITION_NO_C6
+static const mu_area_t camera_tile = APP_TILE(HOME_CAMERA);
+static const mu_area_t rss_tile = APP_TILE(HOME_RSS);
+#endif
+static const mu_area_t settings_tile = APP_TILE(HOME_SETTINGS);
+static const mu_area_t agent_tile = APP_TILE(HOME_AGENT);
+#ifdef GUITION_PROBE_SFTP
+static const mu_area_t probe_tile = APP_TILE(HOME_PROBE);
 static const mu_area_t probe_back = { 48, 27, 95, 74 };
 typedef enum { PROBE_CLOSED, PROBE_STARTING, PROBE_OPEN, PROBE_LEAVING } probe_view_t;
 static _Atomic probe_view_t probe_view;
@@ -77,47 +96,47 @@ static void draw_home(uint16_t *pixels)
     mu_fill_vgrad(&dc, &dc.clip, 0xadb8d8, 0x55669e);
 #ifndef GUITION_NO_C6
     draw_app_tile(&dc, &camera_tile, "Camera");
-    const mu_area_t icon = mu_rect(127, camera_tile.y1 + 44, 51, 36);
-    const mu_area_t lens = mu_rect(144, camera_tile.y1 + 52, 20, 20);
-    mu_triangle(&dc, 175, camera_tile.y1 + 56, 187, camera_tile.y1 + 49,
-                 187, camera_tile.y1 + 75, MU_RGB(0x83ddc6));
+    const mu_area_t icon = mu_rect(camera_tile.x1 + 79, camera_tile.y1 + 44, 51, 36);
+    const mu_area_t lens = mu_rect(icon.x1 + 17, icon.y1 + 8, 20, 20);
+    mu_triangle(&dc, icon.x1 + 48, icon.y1 + 12, icon.x1 + 60, icon.y1 + 5,
+                 icon.x1 + 60, icon.y1 + 31, MU_RGB(0x83ddc6));
     mu_rrect(&dc, &icon, 8, 0x9ce8d5, 0x70cbb6);
     mu_rrect(&dc, &lens, 10, 0x243950, 0x243950);
 #endif
     draw_app_tile(&dc, &settings_tile, "Settings");
-    const mu_area_t control = mu_rect(374, settings_tile.y1 + 42, 52, 40);
+    const mu_area_t control = mu_rect(settings_tile.x1 + 81, settings_tile.y1 + 42, 52, 40);
     mu_rrect(&dc, &control, 8, 0xd4d5eb, 0xaaaac8);
     for (int row = 0; row < 3; ++row) {
         const int y = control.y1 + 10 + 10 * row;
-        mu_hline(&dc, 384, 416, y, MU_RGB(0x37415a));
-        const mu_area_t knob = mu_rect(row == 1 ? 405 : 392, y - 3, 6, 7);
+        mu_hline(&dc, control.x1 + 10, control.x1 + 42, y, MU_RGB(0x37415a));
+        const mu_area_t knob = mu_rect(control.x1 + (row == 1 ? 31 : 18), y - 3, 6, 7);
         mu_fill(&dc, &knob, MU_RGB(0x37415a));
     }
 #ifndef GUITION_NO_C6
     draw_app_tile(&dc, &rss_tile, "Zero Wire");
-    const mu_area_t paper = mu_rect(623, rss_tile.y1 + 38, 44, 46);
+    const mu_area_t paper = mu_rect(rss_tile.x1 + 85, rss_tile.y1 + 38, 44, 46);
     mu_rrect(&dc, &paper, 6, 0xf6c799, 0xcb8e62);
     for (int y = paper.y1 + 13; y <= paper.y1 + 36; y += 8) {
-        mu_hline(&dc, 632, 658, y, MU_RGB(0x704b3f));
+        mu_hline(&dc, paper.x1 + 9, paper.x1 + 35, y, MU_RGB(0x704b3f));
     }
 #endif
     draw_app_tile(&dc, &agent_tile, "Agent");
-    const mu_area_t terminal = mu_rect(129, agent_tile.y1 + 42, 52, 40);
+    const mu_area_t terminal = mu_rect(agent_tile.x1 + 81, agent_tile.y1 + 42, 52, 40);
     mu_rrect(&dc, &terminal, 8, 0xb2d5f4, 0x82b1dc);
-    mu_draw_text(&dc, 155 - mu_text_width(font, ">_") / 2,
+    mu_draw_text(&dc, terminal.x1 + mu_w(&terminal) / 2 - mu_text_width(font, ">_") / 2,
                  terminal.y1 + (mu_h(&terminal) - mu_font_line_h(font)) / 2,
                  font, MU_RGB(0x243950), ">_");
 #ifdef GUITION_PROBE_SFTP
     draw_app_tile(&dc, &probe_tile, "Probe");
-    const mu_area_t trace = mu_rect(374, probe_tile.y1 + 42, 52, 40);
+    const mu_area_t trace = mu_rect(probe_tile.x1 + 81, probe_tile.y1 + 42, 52, 40);
     mu_rrect(&dc, &trace, 8, 0xe1d2f4, 0xbda7dc);
     const int high = trace.y1 + 12, low = trace.y1 + 27;
     const mu_color_t ink = MU_RGB(0x37415a);
-    mu_hline(&dc, 383, 393, low, ink);
-    mu_vline(&dc, 393, high, low, ink);
-    mu_hline(&dc, 393, 407, high, ink);
-    mu_vline(&dc, 407, high, low, ink);
-    mu_hline(&dc, 407, 417, low, ink);
+    mu_hline(&dc, trace.x1 + 9, trace.x1 + 19, low, ink);
+    mu_vline(&dc, trace.x1 + 19, high, low, ink);
+    mu_hline(&dc, trace.x1 + 19, trace.x1 + 33, high, ink);
+    mu_vline(&dc, trace.x1 + 33, high, low, ink);
+    mu_hline(&dc, trace.x1 + 33, trace.x1 + 43, low, ink);
 #endif
     mu_rrect(&dc, &lock_button, 11, 0xffffff, 0xe1e3ed);
     mu_rrect_border(&dc, &lock_button, 11, 1, MU_RGB(0xa3a8bc));
@@ -307,7 +326,7 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
     p4_standby_note_activity();
     const unsigned page = p4_launcher_epoch();
     const bool camera = (page & 1) != 0;
-    mu_area_t hitbox = camera_tile;
+    mu_area_t hitbox = {0};
     int x = P4_UI_WIDTH - 1 - sample.y, y = sample.x;
     if (camera) {
         portENTER_CRITICAL(&button_lock);
@@ -380,9 +399,8 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
         return true;
     }
 #endif
-    const bool inside = mu_has_point(&hitbox, x, y);
     if (sample.pressed && !down) {
-        captured = !camera || inside;
+        captured = !camera || mu_has_point(&hitbox, x, y);
         start_x = x;
         start_y = y;
         moved = false;
@@ -423,7 +441,7 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
                 panel_ui_show(p4_settings_draw);
                 ESP_LOGI("launcher", "Settings opened");
 #ifndef GUITION_NO_C6
-            } else if (mu_has_point(&hitbox, start_x, start_y)) {
+            } else if (mu_has_point(&camera_tile, start_x, start_y)) {
                 show_page(page + 1);
 #endif
             }
