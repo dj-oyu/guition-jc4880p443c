@@ -14,6 +14,8 @@ extern "C" {
 #define SVG_RENDER_MAX_SEGMENTS   2048u
 #define SVG_RENDER_MAX_WIDTH      1024u
 #define SVG_RENDER_MAX_BAND_PATHS 2048u
+#define SVG_RENDER_MAX_CLIP_EDGES 512u
+#define SVG_RENDER_MAX_CLIP_DEPTH 4u
 
 typedef struct {
     float  x0, y0;
@@ -27,9 +29,13 @@ typedef struct {
     int8_t dir;
 } svg_render_crossing_t;
 
+#define SVG_SEG_FLAG_SUBPATH_START (1u << 0)
+#define SVG_SEG_FLAG_SUBPATH_CLOSE (1u << 1)
+
 typedef struct {
-    float x0, y0;
-    float x1, y1;
+    float   x0, y0;
+    float   x1, y1;
+    uint8_t flags;
 } svg_render_seg_t;
 
 typedef struct {
@@ -123,6 +129,24 @@ typedef struct {
     bool            last_byte_swap;
     svg_node_bbox_t last_node_bbox[IR_MAX_NODES];
     svg_node_bbox_t cur_node_bbox[IR_MAX_NODES];
+
+    /* Issue #19: clip-path 用のゼロヒープ・クリップスタック (未使用時 0 オーバーヘッド) */
+    svg_render_edge_t clip_edges[SVG_RENDER_MAX_CLIP_EDGES];
+    uint8_t           clip_row[SVG_RENDER_MAX_WIDTH];
+    int32_t           clip_row_y;
+    struct {
+        uint16_t edge_start;
+        uint16_t edge_count;
+        uint8_t  fill_rule;
+        bool     is_rect;
+        uint16_t prev_x0, prev_x1, prev_y0, prev_y1;
+        bool     prev_has_path_clip;
+    } clip_stack[SVG_RENDER_MAX_CLIP_DEPTH];
+    uint8_t           clip_depth;
+    uint16_t          clip_edge_used;
+
+    /* Issue #21: linearGradient 256-entry RGBA8888 LUT (未使用時 0 オーバーヘッド) */
+    uint32_t          grad_lut[256];
 } svg_renderer_ctx_t;
 
 void svg_renderer_init(svg_renderer_ctx_t *ctx, uint16_t *fb, uint16_t width, uint16_t height);

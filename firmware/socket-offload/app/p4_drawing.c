@@ -21,8 +21,9 @@
 #include "renderer.h"
 
 /* One packet per line, {"svg":"<base64>"}. Once a second the P4 answers
- * "svglink <id>", where id is the CRC32 of the scene on screen (0 for none), and
- * the sender repeats the scene if it differs.
+ * "svglink <id> <width> <height>", where id is the CRC32 of the scene on screen
+ * (0 for none) and the size is that of the screen in pixels. The sender repeats
+ * the scene if the id differs.
  * {"shot":<offset>} asks for the picture on screen, as the base64 text of a JPEG.
  * Offset 0 takes a new one. The answer is "svgshot <offset> <length> <crc32> <text>",
  * where length and crc32 are of the whole text (length 0: no picture), and the
@@ -257,8 +258,9 @@ static void receive(void *context)
             }
             const int64_t now = esp_timer_get_time();
             if (now >= link_at || shown != told) {
-                char reply[32];
-                const int size = snprintf(reply, sizeof(reply), "\nsvglink %" PRIu32 "\n", shown);
+                char reply[48];
+                const int size = snprintf(reply, sizeof(reply), "\nsvglink %" PRIu32 " %d %d\n", shown,
+                                          P4_UI_WIDTH, P4_UI_HEIGHT);
                 usb_serial_jtag_write_bytes(reply, size, pdMS_TO_TICKS(READ_MS));
                 link_at = now + LINK_US;
                 told = shown;
