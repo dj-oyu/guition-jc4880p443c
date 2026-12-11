@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GUITION Agent 実機版モック</title>
+<style>
+  @font-face { font-family: Hud; src: url("../../firmware/components/mu_render/assets/hud_sans.ttf"); }
+  @font-face { font-family: Kana; src: url("../../firmware/components/p4_kana_keyboard/assets/jp_sans.ttf"); }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px; background: #eef0f3; color: #192538; font: 15px/1.65 system-ui, sans-serif; }
+  main { max-width: 1150px; margin: auto; }
+  h1 { font-size: 24px; margin: 0; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  p { margin: 0 0 12px; }
+  .lede { margin: 3px 0 18px; color: #4b596a; }
+  .layout { display: grid; grid-template-columns: minmax(0, 800px) minmax(240px, 1fr); gap: 18px; align-items: start; }
+  #frame { position: relative; aspect-ratio: 5/3; background: #e5e6ef; overflow: hidden; border-radius: 13px; box-shadow: 0 14px 38px #34395a30; }
+  #device {
+    --ink: #22223a;
+    --muted: #585b6e;
+    --accent: #314e99;
+    position: absolute; inset: 0 auto auto 0; width: 800px; height: 480px; overflow: hidden;
+    background: linear-gradient(145deg, #f9f9fd, #e9e9f3 70%, #dee2ef); color: var(--ink);
+    transform-origin: top left; font: 24px/1 Hud, Kana, sans-serif; user-select: none;
+  }
+  #device.launcher {
+    background: radial-gradient(ellipse at 22% -15%, #c3cae4 4%, transparent 65%),
+      radial-gradient(ellipse at 110% 110%, #677fb8 0%, transparent 56%),
+      linear-gradient(145deg, #8798c8, #55669e);
+  }
+  #device .part { position: absolute; margin: 0; }
+  #device .text { white-space: pre; overflow: hidden; display: flex; align-items: center; }
+  #device .chat-scroll { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #8a94b2 transparent; }
+  #device .chat-scroll:focus-visible { outline: 1px dashed var(--accent); outline-offset: 1px; }
+  #device button { font: inherit; color: inherit; display: grid; place-items: center; padding: 0; cursor: pointer; touch-action: none; }
+  #device button:focus-visible { outline: 2px solid #4868b4; outline-offset: -4px; }
+  #device .control { background: linear-gradient(#fff, #e1e3ed); border: 1px solid #a3a8bc; border-radius: 8px; box-shadow: inset 0 1px #fff, 0 2px 4px #34395a20; }
+  #device .control:active, #device .light:active { box-shadow: inset 0 2px 4px #27365532; }
+  #device button.chat-action { font-size: 21px; }
+  #device .back-float { border-radius: 50%; font: 28px/1 system-ui, sans-serif; box-shadow: inset 0 1px #fff, 0 4px 12px #34395a30; }
+  #device .sessions-toggle { border-radius: 50%; box-shadow: inset 0 1px #fff, 0 4px 12px #34395a30; }
+  .menu-icon { display: block; width: 19px; height: 2px; border-radius: 1px; background: currentColor; box-shadow: 0 -6px currentColor, 0 6px currentColor; }
+  #device .sessions-toggle[aria-expanded="true"] { background: #d8e3f9; }
+  #device .sessions-scrim { background: #252c4638; }
+  #device .sessions { display: flex; flex-direction: column; gap: 9px; padding: 14px; background: #f8f9fedb; backdrop-filter: blur(14px); border: 1px solid #fff; border-radius: 14px; box-shadow: 0 8px 24px #34395a40; }
+  #device .session-list { overflow: hidden auto; flex: 1; overscroll-behavior: contain; scrollbar-width: thin; }
+  #device .sessions button { display: block; width: 100%; min-height: 42px; padding: 0 10px; font: 19px/1 Kana, sans-serif; border: 1px solid transparent; border-radius: 7px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; }
+  #device .sessions .session-create { background: linear-gradient(#fff, #e4e7f2); border-color: #a3a8bc; box-shadow: inset 0 1px #fff, 0 2px 4px #34395a20; }
+  #device .session-list button:hover { background: #e4e9f6; }
+  #device .session-list button[aria-current="true"] { background: #d8e3f9; border-color: #a6b7df; color: var(--accent); }
+  #device .pane-toggle[aria-pressed="true"] { background: #d8e3f9; }
+  .pane-icon { display: block; width: 21px; height: 16px; border: 1.5px solid currentColor; border-radius: 3px; position: relative; overflow: hidden; }
+  .pane-icon::after { content: ""; position: absolute; inset: 0 0 0 61%; border-left: 1.5px solid currentColor; background: #8798c83d; }
+  .pane-toggle[aria-pressed="true"] .pane-icon::after { background: #647bb8; }
+  #device .keyboard-surface { background: #b6bed763; border: 1px solid #9ba5bf78; border-radius: 10px; }
+  #device .light { background: linear-gradient(#fff,#e4e7f2); border: 1px solid #a6afc3; border-radius: 6px; color: var(--ink); }
+  #device .ascii { box-shadow: inset 0 1px #fff; }
+  #device .light.chosen { background: linear-gradient(#d9e8ff,#abbff1); border-color: #728bc2; }
+  .keyboard-icon { display: grid; gap: 2px; }
+  .keyboard-icon i { background: currentColor; border-radius: 1px; }
+  .keyboard-icon.full { grid-template-columns: repeat(5, 4px); grid-auto-rows: 4px; border: 2px solid; border-radius: 3px; padding: 3px; }
+  .keyboard-icon.full i:last-child { grid-column: 2 / 5; }
+  .keyboard-icon.pad { grid-template-columns: repeat(3, 4px); grid-auto-rows: 4px; border: 2px solid; border-radius: 3px; padding: 3px; }
+  .keyboard-icon.pad i:last-child { grid-column: 2; }
+  #device .jp { font: 22px/1 Kana, sans-serif; }
+  #device .composer-float { background: #ffffffa6; backdrop-filter: blur(12px); border: 1px solid #ffffffdb; border-radius: 13px; box-shadow: 0 4px 14px #34395a26; }
+  #device .field { background: #fff; border: 1px solid #9fa8bf; border-radius: 7px; color: var(--ink); padding: 0 7px; justify-content: flex-end; }
+  #device button.field { display: flex; justify-content: flex-end; text-align: left; font: 22px/1 Kana, sans-serif; }
+  #device .field-placeholder { color: #64748b; }
+  #device button.send { background: linear-gradient(#5276cb,#314e99); border-color: var(--accent); box-shadow: inset 0 1px #ffffff5c, 0 2px 4px #34457929; color: #fff; }
+  #device button:disabled.send { background: #e3e6f2; color: #596480; border-color: #b7c0d6; box-shadow: inset 0 1px #fff; cursor: default; }
+  #device .value { flex: none; white-space: pre; min-width: 100%; line-height: 26px; }
+  #device .reading { background: #ffedc2; color: #713500; text-decoration: underline #a44800 2px; text-underline-offset: 3px; }
+  #device .reading:empty { display: none; }
+  #device .caret { position: relative; display: inline-block; width: 0; }
+  #device .caret::after { content: ""; position: absolute; bottom: -3px; height: 26px; border-left: 1px solid; }
+  #device .tile { background: linear-gradient(#ffffffbc,#e9ebf7b5); border: 1px solid #ffffff94; border-radius: 22px; align-content: center; gap: 13px; box-shadow: inset 0 1px #fff, 0 7px 18px #29305242; }
+  #device .tile:disabled { cursor: default; }
+  #device .tile:enabled:active { background: #ffffffd9; box-shadow: inset 0 2px 6px #39446730; }
+  .tile i { font: 32px/58px Hud, sans-serif; min-width: 59px; height: 58px; border-radius: 14px; color: #173763; background: var(--tile-icon); border: 1px solid #ffffffb3; box-shadow: inset 0 1px #fff, 0 4px 9px #38416335; }
+  .tile.camera { --tile-icon: linear-gradient(#bdece6,#78bfb7); }
+  .tile.settings { --tile-icon: linear-gradient(#eef0fa,#b4bedb); }
+  .tile.zero-wire { --tile-icon: linear-gradient(#ffe8bf,#edbc80); }
+  .tile.agent { --tile-icon: linear-gradient(#d4e8ff,#8cb4e7); }
+  .tile.probe { --tile-icon: linear-gradient(#eee0fc,#bda9e0); }
+  #device .lock { border-radius: 12px; }
+  #device .terminal { background: #171d30; border: 1px solid #3f4a64; border-radius: 11px; box-shadow: inset 0 2px 8px #0d1120, 0 3px 8px #34395a30; }
+  #device .terminal-enter { animation: terminal-enter 210ms ease-out both; }
+  #device .terminal-output { font: 17px/1 ui-monospace, Consolas, monospace; }
+  #device .terminal-result { font-size: 24px; }
+  #device .terminal-exit { font-size: 15px; }
+  #device .terminal-cursor { width: 9px; height: 16px; background: #a7e5bb; animation: terminal-blink 1.1s step-end infinite; }
+  @keyframes terminal-blink { 50% { opacity: 0; } }
+  @keyframes terminal-enter { from { transform: translateX(100%); } }
+  @media (prefers-reduced-motion: reduce) { #device :is(.terminal-cursor, .terminal-enter) { animation: none; } }
+  #device .system-message { font: 16px/1 Kana, sans-serif; }
+  #device .agent-message { background: #ffffffa8; padding: 0 10px; }
+  #device .md-heading { font-size: 24px; font-weight: 700; }
+  #device .md-code { background: #dce4f4; color: #193b62; font: 17px/1 Consolas, monospace; }
+  #device code.md-code { border-radius: 2px; }
+  #device .md-marker { flex: none; color: var(--accent); }
+  #device .md-quote { box-shadow: inset 2px 0 #8798c8; }
+  #device .wide-block { overflow: hidden; border-radius: 5px; }
+  #device .wide-block.has-more::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 18px; pointer-events: none; background: linear-gradient(90deg, transparent, #53638355); }
+  #device .wide-scroll { width: 100%; height: 100%; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #8a94b2 transparent; }
+  #device .wide-scroll:focus-visible { outline: 2px solid #8798c8; outline-offset: -2px; }
+  #device .wide-scroll pre { display: block; width: max-content; min-width: 100%; white-space: pre; font: inherit; line-height: 24px; margin: 0; padding: 4px 10px; tab-size: 4; }
+  #device .terminal-output pre { line-height: 32px; padding: 0; }
+  #device .md-table { background: #f7f8fd; }
+  #device .md-table table { border-collapse: collapse; width: max-content; min-width: 100%; white-space: nowrap; font: 18px/24px Kana, sans-serif; }
+  #device .md-table :is(th, td) { height: 30px; border: 1px solid #c2cbe1; padding: 0 10px; text-align: left; }
+  #device .md-table th { background: #e4e9f6; }
+  .panel { background: #fff; border: 1px solid #d5dce7; padding: 15px; border-radius: 8px; }
+  .panel label { display: block; font-weight: 650; margin-bottom: 4px; }
+  .panel select, .panel button { font: inherit; border: 1px solid #b6c3d3; border-radius: 5px; color: #192538; background: #fff; padding: 5px 8px; }
+  .panel select { width: 100%; margin-bottom: 12px; }
+  .panel button { cursor: pointer; }
+  .shortcuts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .small { font-size: 13px; color: #4b596a; }
+  #status { font-weight: 650; }
+  details { margin-top: 18px; max-width: 800px; }
+  summary { cursor: pointer; font-weight: 650; }
+  ul { padding-left: 22px; }
+  @media(max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+  @media(max-width: 540px) { body { padding: 14px; } }
+</style>
+<main>
+  <h1>GUITION Agent 実機版モック</h1>
+  <p class="lede">実機書き込み版をベースに、入力欄とキーボードの変更を反映したモック。端末画面は 800 × 480。</p>
+  <div class="layout">
+    <div id="frame"><section id="device" aria-label="GUITION の画面"></section></div>
+    <aside class="panel" aria-label="モック操作">
+      <h2>モック操作</h2>
+      <label for="scenario">次の送信で再現する応答</label>
+      <select id="scenario">
+        <option value="normal">短い応答</option>
+        <option value="markdown">Markdown の折り返しと横スクロール</option>
+        <option value="long">長文のスクロール</option>
+        <option value="lua">ファイル作成と Lua 実行</option>
+        <option value="lua-wide">横長の Lua 出力</option>
+        <option value="unconfigured">モデル未設定</option>
+        <option value="auth">認証・モデルエラー</option>
+        <option value="network">通信エラー</option>
+      </select>
+      <div class="shortcuts">
+        <button id="lua-sample">hello.lua の依頼を入れる</button>
+        <button id="sample">入力例を入れる</button>
+        <button id="kana-sample">仮名の変換候補を開く</button>
+        <button id="reset">初期状態に戻す</button>
+      </div>
+      <p id="status" aria-live="polite"></p>
+      <p class="small">応答と待ち時間はサンプルです。通信や Lua 実行は行いません。日本語の辞書候補は議論用の抜粋です。フリックはキーを押したまま上下左右に動かします。</p>
+    </aside>
+  </div>
+  <details open>
+    <summary>今回すり合わせたいシナリオ</summary>
+    <ul>
+      <li>下端の入力欄をタップ → キー配列の右下で英字／日本語を切り替え → 変換／確定 → 送信。英字側の <kbd>#+=</kbd> で記号配列を確認できる。</li>
+      <li>Working → Stop → Stopping → Stopped。送信中に会話やツール履歴をどこまで見られるようにするか。</li>
+      <li>hello.lua を依頼して送信する。続けて「入力例を入れる」でソースを尋ねられる。右上のアイコンで実行出力を開閉できる。</li>
+      <li>「Markdown の折り返しと横スクロール」では長い URL、コード、表を試せる。「横長の Lua 出力」では出力の末尾を横スクロールで確認できる。</li>
+      <li>左上の矢印で入力から会話へ、会話からランチャーへ戻る。</li>
+      <li>左下のメニューで新しいセッションを始めたり、過去のセッションを開いたりできる。</li>
+    </ul>
+  </details>
+</main>
+<script src="mock.js"></script>
+</html>

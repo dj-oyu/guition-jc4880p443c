@@ -18,6 +18,13 @@ static const char *TAG = "socket_offload";
 static char auth_key[192];
 const void *vpn_probe_tls;
 
+#ifdef GUITION_TAILNET_ACCEPT_PROBE
+void c6_tailnet_probe_update(uint32_t vpn_ip);
+#endif
+#ifdef GUITION_TAILNET_ACCEPT_OTA_TRIAL
+void c6_tailnet_probe_schedule_restore(void);
+#endif
+
 /* The coordinator calls this after the control server authorizes the saved
  * identity. The one-time key is no longer needed on subsequent connections. */
 void c6_registration_accepted(void)
@@ -55,8 +62,15 @@ static void register_tailnet(void *arg)
                 ESP_LOGI(TAG, "Tailscale connected");
                 logged_in = true;
             }
+#ifdef GUITION_TAILNET_ACCEPT_PROBE
+            c6_tailnet_probe_update(microlink_is_connected(tailnet) ?
+                                    microlink_get_vpn_ip(tailnet) : 0);
+#endif
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
+#ifdef GUITION_TAILNET_ACCEPT_PROBE
+        c6_tailnet_probe_update(0);
+#endif
         while (microlink_stop(tailnet) != ESP_OK) {
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
@@ -81,6 +95,9 @@ static void register_tailnet(void *arg)
 
 esp_err_t c6_socket_app_start(void)
 {
+#ifdef GUITION_TAILNET_ACCEPT_OTA_TRIAL
+    c6_tailnet_probe_schedule_restore();
+#endif
 #ifdef GUITION_LP_POLY
     lp_poly_start();
 #endif

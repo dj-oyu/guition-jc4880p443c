@@ -41,6 +41,7 @@ void mu_ttf_line_metrics(const mu_ttf_t *f, int px, int *line_h, int *base);
 // Looks up cp at px pixels. A character the font lacks gets glyph 0 (the
 // font's "missing" box), as with FreeType. false only for broken data.
 bool mu_ttf_find(const mu_ttf_t *f, uint32_t cp, int px, mu_ttf_glyph_t *g);
+bool mu_ttf_has(const mu_ttf_t *f, uint32_t cp);
 // Draws g into out (g->h rows of g->w bytes, stride bytes apart). Runs on one
 // task at a time (shared scratch memory). false if out of memory or the
 // outline is broken.

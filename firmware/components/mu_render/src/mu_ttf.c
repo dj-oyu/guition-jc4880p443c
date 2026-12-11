@@ -104,6 +104,12 @@ static uint16_t glyph_index(const mu_ttf_t *f, uint32_t cp)
     return g ? (uint16_t)(g + delta) : 0;
 }
 
+bool mu_ttf_has(const mu_ttf_t *f, uint32_t cp)
+{
+    const uint16_t index = glyph_index(f, cp);
+    return index && index < f->num_glyphs;
+}
+
 bool mu_ttf_find(const mu_ttf_t *f, uint32_t cp, int px, mu_ttf_glyph_t *g)
 {
     // A missing character gets glyph 0, the font's "missing" box, as FreeType does.

@@ -87,6 +87,16 @@ int mu_font_line_h(mu_font_t f)
     return s_fonts[f].line_h;
 }
 
+int mu_font_baseline(mu_font_t f)
+{
+    return s_fonts[f].base;
+}
+
+bool mu_font_has(mu_font_t f, uint32_t codepoint)
+{
+    return f < s_nfonts && mu_ttf_has(s_fonts[f].ttf, codepoint);
+}
+
 /* ---------- glyph cache ---------- */
 
 static void cache_clear(void)

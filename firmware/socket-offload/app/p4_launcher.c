@@ -1,23 +1,43 @@
 #include "p4_launcher.h"
+#include "p4_agent_view.h"
+#include "p4_kana_keyboard.h"
+#include "p4_key_repeat.h"
+#include "p4_network_settings.h"
 #include "p4_rss.h"
 #include "p4_settings.h"
 #include "p4_standby.h"
 #include "p4_video_hud.h"
+#ifdef GUITION_PROBE_SFTP
+#include "p4_probe.h"
+#endif
 
 #include <stdatomic.h>
 #include <stdlib.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 
-enum { BUTTON_SIZE = 48, BUTTON_MARGIN = 12 };
+enum { BUTTON_SIZE = 48, BUTTON_MARGIN = 12, TILE_WIDTH = 214, TILE_HEIGHT = 180 };
+#define APP_TILE(x, y) { (x), (y), (x) + TILE_WIDTH - 1, (y) + TILE_HEIGHT - 1 }
 
-static const mu_area_t camera_tile = { 48, 150, 261, 329 };
-static const mu_area_t settings_tile = { 293, 150, 506, 329 };
-static const mu_area_t rss_tile = { 538, 150, 751, 329 };
+static const mu_area_t camera_tile = APP_TILE(48, 66);
+static const mu_area_t settings_tile = APP_TILE(293, 66);
+#ifndef GUITION_NO_C6
+static const mu_area_t rss_tile = APP_TILE(538, 66);
+#endif
+static const mu_area_t agent_tile = APP_TILE(48, 266);
+#ifdef GUITION_PROBE_SFTP
+static const mu_area_t probe_tile = APP_TILE(293, 266);
+static const mu_area_t probe_back = { 48, 27, 95, 74 };
+typedef enum { PROBE_CLOSED, PROBE_STARTING, PROBE_OPEN, PROBE_LEAVING } probe_view_t;
+static _Atomic probe_view_t probe_view;
+#endif
+#undef APP_TILE
 static _Atomic bool settings_open;
 static _Atomic bool rss_open;
-static const mu_area_t lock_button = { 667, 375, 751, 427 };
+static _Atomic bool agent_open;
+static const mu_area_t lock_button = { 667, 8, 751, 55 };
 static mu_font_t font;
 static _Atomic unsigned epoch;
 static _Atomic bool enabled;
@@ -41,40 +61,69 @@ static void center_text(const mu_dc_t *dc, int y, const char *label, mu_color_t 
     mu_draw_text(dc, (P4_UI_WIDTH - mu_text_width(font, label)) / 2, y, font, color, label);
 }
 
+static void draw_app_tile(const mu_dc_t *dc, const mu_area_t *tile, const char *label)
+{
+    const mu_area_t shadow = mu_rect(tile->x1, tile->y1 + 5, mu_w(tile), mu_h(tile));
+    mu_rrect(dc, &shadow, 22, 0x7786b2, 0x5d6c9d);
+    mu_rrect(dc, tile, 22, 0xf0f2fa, 0xcdd3e8);
+    mu_rrect_border(dc, tile, 22, 1, MU_RGB(0xf7f8fc));
+    mu_draw_text(dc, tile->x1 + (TILE_WIDTH - mu_text_width(font, label)) / 2,
+                 tile->y1 + 102, font, MU_RGB(0x22223a), label);
+}
+
 static void draw_home(uint16_t *pixels)
 {
     const mu_dc_t dc = screen_context(pixels);
-    mu_fill(&dc, &dc.clip, MU_RGB(0x101a2a));
-    mu_rrect(&dc, &camera_tile, 22, 0x22354d, 0x19283b);
-    mu_rrect_border(&dc, &camera_tile, 22, 1, MU_RGB(0x527497));
-    const mu_area_t icon = mu_rect(127, 194, 51, 36);
-    const mu_area_t lens = mu_rect(144, 202, 20, 20);
-    mu_triangle(&dc, 175, 206, 187, 199, 187, 225, MU_RGB(0x83ddc6));
+    mu_fill_vgrad(&dc, &dc.clip, 0xadb8d8, 0x55669e);
+#ifndef GUITION_NO_C6
+    draw_app_tile(&dc, &camera_tile, "Camera");
+    const mu_area_t icon = mu_rect(127, camera_tile.y1 + 44, 51, 36);
+    const mu_area_t lens = mu_rect(144, camera_tile.y1 + 52, 20, 20);
+    mu_triangle(&dc, 175, camera_tile.y1 + 56, 187, camera_tile.y1 + 49,
+                 187, camera_tile.y1 + 75, MU_RGB(0x83ddc6));
     mu_rrect(&dc, &icon, 8, 0x9ce8d5, 0x70cbb6);
     mu_rrect(&dc, &lens, 10, 0x243950, 0x243950);
-    mu_draw_text(&dc, 155 - mu_text_width(font, "Camera") / 2, 252, font, MU_RGB(0xf4f7fc), "Camera");
-    mu_rrect(&dc, &settings_tile, 22, 0x22354d, 0x19283b);
-    mu_rrect_border(&dc, &settings_tile, 22, 1, MU_RGB(0x527497));
-    const mu_area_t control = mu_rect(374, 192, 52, 40);
+#endif
+    draw_app_tile(&dc, &settings_tile, "Settings");
+    const mu_area_t control = mu_rect(374, settings_tile.y1 + 42, 52, 40);
     mu_rrect(&dc, &control, 8, 0xd4d5eb, 0xaaaac8);
     for (int row = 0; row < 3; ++row) {
-        const int y = 202 + 10 * row;
+        const int y = control.y1 + 10 + 10 * row;
         mu_hline(&dc, 384, 416, y, MU_RGB(0x37415a));
         const mu_area_t knob = mu_rect(row == 1 ? 405 : 392, y - 3, 6, 7);
         mu_fill(&dc, &knob, MU_RGB(0x37415a));
     }
-    mu_draw_text(&dc, 400 - mu_text_width(font, "Settings") / 2, 252, font, MU_RGB(0xf4f7fc), "Settings");
-    mu_rrect(&dc, &rss_tile, 22, 0x22354d, 0x19283b);
-    mu_rrect_border(&dc, &rss_tile, 22, 1, MU_RGB(0x527497));
-    const mu_area_t paper = mu_rect(623, 188, 44, 46);
+#ifndef GUITION_NO_C6
+    draw_app_tile(&dc, &rss_tile, "Zero Wire");
+    const mu_area_t paper = mu_rect(623, rss_tile.y1 + 38, 44, 46);
     mu_rrect(&dc, &paper, 6, 0xf6c799, 0xcb8e62);
-    for (int y = 201; y <= 224; y += 8) {
+    for (int y = paper.y1 + 13; y <= paper.y1 + 36; y += 8) {
         mu_hline(&dc, 632, 658, y, MU_RGB(0x704b3f));
     }
-    mu_draw_text(&dc, 645 - mu_text_width(font, "Zero Wire") / 2, 252, font, MU_RGB(0xf4f7fc), "Zero Wire");
-    mu_rrect(&dc, &lock_button, 11, 0x23364f, 0x1a293e);
+#endif
+    draw_app_tile(&dc, &agent_tile, "Agent");
+    const mu_area_t terminal = mu_rect(129, agent_tile.y1 + 42, 52, 40);
+    mu_rrect(&dc, &terminal, 8, 0xb2d5f4, 0x82b1dc);
+    mu_draw_text(&dc, 155 - mu_text_width(font, ">_") / 2,
+                 terminal.y1 + (mu_h(&terminal) - mu_font_line_h(font)) / 2,
+                 font, MU_RGB(0x243950), ">_");
+#ifdef GUITION_PROBE_SFTP
+    draw_app_tile(&dc, &probe_tile, "Probe");
+    const mu_area_t trace = mu_rect(374, probe_tile.y1 + 42, 52, 40);
+    mu_rrect(&dc, &trace, 8, 0xe1d2f4, 0xbda7dc);
+    const int high = trace.y1 + 12, low = trace.y1 + 27;
+    const mu_color_t ink = MU_RGB(0x37415a);
+    mu_hline(&dc, 383, 393, low, ink);
+    mu_vline(&dc, 393, high, low, ink);
+    mu_hline(&dc, 393, 407, high, ink);
+    mu_vline(&dc, 407, high, low, ink);
+    mu_hline(&dc, 407, 417, low, ink);
+#endif
+    mu_rrect(&dc, &lock_button, 11, 0xffffff, 0xe1e3ed);
+    mu_rrect_border(&dc, &lock_button, 11, 1, MU_RGB(0xa3a8bc));
     mu_draw_text(&dc, 709 - mu_text_width(font, "Lock") / 2,
-                 401 - mu_font_line_h(font) / 2, font, MU_RGB(0xf4f7fc), "Lock");
+                 lock_button.y1 + (mu_h(&lock_button) - mu_font_line_h(font)) / 2,
+                 font, MU_RGB(0x22223a), "Lock");
 }
 
 static void draw_back(const mu_dc_t *dc, mu_area_t box)
@@ -137,13 +186,96 @@ void p4_launcher_start(mu_font_t face)
 {
     font = face;
     p4_settings_init(face);
+#ifndef GUITION_NO_C6
+    p4_network_settings_init();
+#endif
+    p4_agent_init(face);
     show_page(0);
     atomic_store_explicit(&enabled, true, memory_order_release);
 }
 
+#ifdef GUITION_PROBE_SFTP
+static void draw_probe(uint16_t *pixels)
+{
+    static const char *const labels[] = {
+        [P4_PROBE_OFF] = "Starting...",
+        [P4_PROBE_UNCONFIGURED] = "Set up the Probe relay with the PC wizard.",
+        [P4_PROBE_CONNECTING] = "Connecting to the tailnet relay...",
+        [P4_PROBE_WAITING] = "Relay connected. Waiting for SSH.",
+        [P4_PROBE_SFTP] = "SFTP session active.",
+        [P4_PROBE_TOOLS] = "SSH tool session active.",
+        [P4_PROBE_STOPPING] = "Closing the relay connection...",
+        [P4_PROBE_START_FAILED] = "Could not start the Probe task.",
+        [P4_PROBE_LINK_UNAVAILABLE] = "C6 unavailable. Use Check in Wi-Fi settings to retry.",
+    };
+    const mu_dc_t dc = screen_context(pixels);
+    mu_fill(&dc, &dc.clip, MU_RGB(0x101a2a));
+    draw_back(&dc, probe_back);
+    mu_draw_text(&dc, 117, 36, font, MU_RGB(0xf4f7fc), "Probe");
+    const probe_view_t view = atomic_load(&probe_view);
+    const p4_probe_state_t state = view == PROBE_LEAVING ?
+                                  P4_PROBE_STOPPING : p4_probe_state();
+    const char *label = view == PROBE_STARTING && p4_agent_turn_pending() ?
+                        "Waiting for the Agent to finish..." : labels[state];
+    center_text(&dc, 194, label, MU_RGB(0xdfeaf7));
+}
+#endif
+
+void p4_launcher_show_probe(void)
+{
+#ifdef GUITION_PROBE_SFTP
+    atomic_store(&probe_view, PROBE_STARTING);
+    panel_ui_show(draw_probe);
+#endif
+}
+
+bool p4_launcher_probe_service(void)
+{
+#ifdef GUITION_PROBE_SFTP
+    static int last_state = -1;
+    const probe_view_t view = atomic_load(&probe_view);
+    if (view == PROBE_CLOSED) {
+        return false;
+    }
+    if (view == PROBE_LEAVING) {
+        p4_probe_stop();
+        if (!p4_probe_running()) {
+            last_state = -1;
+            atomic_store(&probe_view, PROBE_CLOSED);
+            show_page(p4_launcher_epoch() + 2);
+        }
+        return true;
+    }
+    if (view == PROBE_STARTING) {
+        if (p4_agent_turn_pending()) {
+            return true;
+        }
+        probe_view_t expected = PROBE_STARTING;
+        if (atomic_compare_exchange_strong(&probe_view, &expected, PROBE_OPEN)) {
+            p4_probe_start();
+        }
+    }
+    const int state = p4_probe_state();
+    if (state != last_state) {
+        last_state = state;
+        panel_ui_show(draw_probe);
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
 void p4_launcher_redraw(void)
 {
-    panel_ui_show(atomic_load(&settings_open) ? p4_settings_draw : draw_home);
+#ifdef GUITION_PROBE_SFTP
+    if (atomic_load(&probe_view) != PROBE_CLOSED) {
+        panel_ui_show(draw_probe);
+        return;
+    }
+#endif
+    panel_ui_show(atomic_load(&agent_open) ? p4_agent_draw :
+                  atomic_load(&settings_open) ? p4_settings_draw : draw_home);
 }
 
 unsigned p4_launcher_epoch(void)
@@ -151,10 +283,20 @@ unsigned p4_launcher_epoch(void)
     return atomic_load_explicit(&epoch, memory_order_acquire);
 }
 
+void p4_launcher_agent_redraw(void)
+{
+    if (atomic_load(&agent_open)) panel_ui_show(p4_agent_draw);
+}
+
 bool p4_launcher_can_auto_lock(void)
 {
+#ifdef GUITION_PROBE_SFTP
+    if (atomic_load(&probe_view) != PROBE_CLOSED) {
+        return false;
+    }
+#endif
     return atomic_load(&enabled) && !(p4_launcher_epoch() & 1) &&
-           !atomic_load(&settings_open) && !atomic_load(&rss_open);
+           !atomic_load(&settings_open) && !atomic_load(&rss_open) && !atomic_load(&agent_open);
 }
 
 bool p4_launcher_touch(p4_touch_sample_t sample)
@@ -175,6 +317,21 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
         y = sample.y;
     }
 
+#ifdef GUITION_PROBE_SFTP
+    static bool probe_down, hit_probe_back;
+    if (!camera && atomic_load(&probe_view) != PROBE_CLOSED) {
+        if (sample.pressed) {
+            const bool inside = mu_has_point(&probe_back, x, y);
+            hit_probe_back = !probe_down ? inside : hit_probe_back && inside;
+        } else if (probe_down && hit_probe_back) {
+            atomic_store(&probe_view, PROBE_LEAVING);
+            panel_ui_show(draw_probe);
+        }
+        probe_down = sample.pressed;
+        return true;
+    }
+    probe_down = false;
+#endif
     if (!camera && atomic_load(&rss_open)) {
         if (p4_rss_touch(x, y, sample.pressed)) {
             rss_open = false;
@@ -183,10 +340,46 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
         }
         return true;
     }
+    if (!camera && atomic_load(&agent_open)) {
+        if (p4_agent_touch(x, y, sample.pressed)) {
+            agent_open = false;
+            show_page(page + 2);
+        }
+        return true;
+    }
 
     static bool down, captured;
     static int start_x, start_y;
     static bool moved;
+#ifndef GUITION_NO_C6
+    static bool kana_captured, backspace_captured;
+    static p4_key_repeat_t backspace;
+    if (kana_captured || (!down && sample.pressed && !camera && settings_open &&
+                          p4_kana_keyboard_hit(x, y) && p4_network_kana_open())) {
+        kana_captured = sample.pressed;
+        if (p4_network_kana_touch(x, y, sample.pressed)) {
+            panel_ui_show(p4_settings_draw);
+        }
+        return true;
+    }
+    if (!backspace_captured && !down && sample.pressed && !camera && settings_open &&
+        p4_network_backspace_hit(x, y)) {
+        backspace_captured = true;
+        start_x = x;
+        start_y = y;
+        p4_key_repeat_start(&backspace, esp_timer_get_time());
+    }
+    if (backspace_captured) {
+        const bool erase = sample.pressed ?
+            p4_key_repeat_tick(&backspace, p4_network_backspace_hit(x, y), esp_timer_get_time()) :
+            p4_key_repeat_release(&backspace);
+        if (erase && settings_open && p4_settings_click(start_x, start_y)) {
+            panel_ui_show(p4_settings_draw);
+        }
+        backspace_captured = sample.pressed;
+        return true;
+    }
+#endif
     const bool inside = mu_has_point(&hitbox, x, y);
     if (sample.pressed && !down) {
         captured = !camera || inside;
@@ -212,16 +405,27 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
                 }
             } else if (mu_has_point(&lock_button, start_x, start_y)) {
                 p4_standby_request();
+            } else if (mu_has_point(&agent_tile, start_x, start_y)) {
+                agent_open = true;
+                p4_agent_open();
+#ifdef GUITION_PROBE_SFTP
+            } else if (mu_has_point(&probe_tile, start_x, start_y)) {
+                p4_launcher_show_probe();
+#endif
+#ifndef GUITION_NO_C6
             } else if (mu_has_point(&rss_tile, start_x, start_y)) {
                 rss_open = true;
                 p4_rss_open();
                 ESP_LOGI("launcher", "Zero Wire opened");
+#endif
             } else if (mu_has_point(&settings_tile, start_x, start_y)) {
                 settings_open = true;
                 panel_ui_show(p4_settings_draw);
                 ESP_LOGI("launcher", "Settings opened");
+#ifndef GUITION_NO_C6
             } else if (mu_has_point(&hitbox, start_x, start_y)) {
                 show_page(page + 1);
+#endif
             }
         }
         captured = false;

@@ -39,14 +39,16 @@ static esp_lcd_dsi_bus_handle_t panel_bus;
 static esp_lcd_panel_io_handle_t panel_io;
 static esp_ldo_channel_handle_t panel_supply;
 static _Atomic esp_err_t ui_result;
-static ppa_client_handle_t ppa;
+static ppa_client_handle_t ppa, ui_ppa;
 static jpeg_decoder_handle_t decoder;
 static QueueHandle_t available, pending;
 static SemaphoreHandle_t refresh, finished;
+static StaticSemaphore_t refresh_storage;
 static void *framebuffer[2];
 static uint8_t *pixels;
 static size_t pixels_capacity;
 static unsigned front, changes;
+static unsigned refresh_remaining;
 static unsigned output_w[2], output_h[2];
 static panel_ui_rect_t previous_ui_change;
 static bool partial_ui_active;
@@ -167,12 +169,21 @@ static void record_display_interval(void)
 }
 #endif
 
+static esp_err_t wait_for_scanout(void)
+{
+    while (refresh_remaining) {
+        ESP_RETURN_ON_FALSE(xSemaphoreTake(refresh, pdMS_TO_TICKS(500)) == pdTRUE,
+                            ESP_ERR_TIMEOUT, TAG, "LCD refresh");
+        --refresh_remaining;
+    }
+    return ESP_OK;
+}
+
 static esp_err_t submit_frame(unsigned back, unsigned y_start, unsigned y_end);
 
-static esp_err_t present_pixels(unsigned width, unsigned height, unsigned stride, unsigned rows,
-                                bool draw_video_overlay)
+static esp_err_t present_video(unsigned width, unsigned height, unsigned stride, unsigned rows)
 {
-    bool rotate = !draw_video_overlay || width > height;
+    const bool rotate = width > height;
     unsigned w = rotate ? height : width;
     unsigned h = rotate ? width : height;
     unsigned scale = WIDTH * 16 / w;
@@ -180,6 +191,7 @@ static esp_err_t present_pixels(unsigned width, unsigned height, unsigned stride
     if (scale > height_scale) { scale = height_scale; }
     if (scale > 16) { scale = 16; }
     ESP_RETURN_ON_FALSE(scale, ESP_ERR_INVALID_SIZE, TAG, "JPEG dimensions exceed PPA scale range");
+    ESP_RETURN_ON_ERROR(wait_for_scanout(), TAG, "Previous LCD frame");
     const unsigned back = 1 - front;
     unsigned rotated_w = w * scale / 16, rotated_h = h * scale / 16;
     if (output_w[back] != rotated_w || output_h[back] != rotated_h) {
@@ -199,11 +211,9 @@ static esp_err_t present_pixels(unsigned width, unsigned height, unsigned stride
         .rotate_ccw = rotate,
     };
 
-    if (draw_video_overlay) {
-        panel_video_overlay_fn draw = atomic_load_explicit(&overlay, memory_order_acquire);
-        if (draw) {
-            draw((uint16_t *)pixels, &view);
-        }
+    panel_video_overlay_fn draw = atomic_load_explicit(&overlay, memory_order_acquire);
+    if (draw) {
+        draw((uint16_t *)pixels, &view);
     }
     const ppa_srm_oper_config_t transform = {
         .in = { .buffer = pixels, .pic_w = view.stride, .pic_h = rows,
@@ -235,6 +245,7 @@ static panel_ui_rect_t merge_ui_change(panel_ui_rect_t a, panel_ui_rect_t b)
 
 static esp_err_t present_ui_change(panel_ui_rect_t changed)
 {
+    ESP_RETURN_ON_ERROR(wait_for_scanout(), TAG, "Previous LCD frame");
     const panel_ui_rect_t full = { 0, 0, P4_UI_WIDTH, P4_UI_HEIGHT };
     /* Each scanout buffer last held a different UI frame. Reapply the prior change too. */
     const panel_ui_rect_t region = partial_ui_active ? merge_ui_change(previous_ui_change, changed) : full;
@@ -249,11 +260,12 @@ static esp_err_t present_ui_change(panel_ui_rect_t changed)
         .scale_x = 1, .scale_y = 1, .rotation_angle = PPA_SRM_ROTATION_ANGLE_90,
         .mode = PPA_TRANS_MODE_BLOCKING,
     };
-    ESP_RETURN_ON_ERROR(ppa_do_scale_rotate_mirror(ppa, &transform), TAG, "PPA UI region");
+    ESP_RETURN_ON_ERROR(ppa_do_scale_rotate_mirror(ui_ppa, &transform), TAG, "PPA UI region");
     ESP_RETURN_ON_ERROR(submit_frame(back, y, y + region.width), TAG, "Present UI");
     output_w[back] = WIDTH;
     output_h[back] = HEIGHT;
-    previous_ui_change = partial_ui_active ? changed : full;
+    // Even a full catch-up leaves only this change missing from the old front buffer.
+    previous_ui_change = changed;
     partial_ui_active = true;
     return ESP_OK;
 }
@@ -262,18 +274,17 @@ static esp_err_t submit_frame(unsigned back, unsigned y_start, unsigned y_end)
 {
     ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(panel, 0, y_start, WIDTH, y_end, framebuffer[back]),
                         TAG, "LCD frame submit");
+    // The driver has queued this buffer even if a subsequent refresh wait times out.
+    front = back;
     xSemaphoreTake(refresh, 0);
-    for (unsigned i = 0; i < 2; ++i) {
-        ESP_RETURN_ON_FALSE(xSemaphoreTake(refresh, pdMS_TO_TICKS(500)) == pdTRUE,
-                            ESP_ERR_TIMEOUT, TAG, "LCD refresh");
-    }
+    refresh_remaining = 2;
+    ESP_RETURN_ON_ERROR(wait_for_scanout(), TAG, "Submitted LCD frame");
     if (!atomic_load(&backlight_on)) {
         const unsigned level = atomic_load(&brightness);
         ESP_RETURN_ON_ERROR(set_backlight_duty(level), TAG, "Turn on backlight");
         atomic_store(&backlight_on, true);
         ESP_LOGI(TAG, "Backlight on at %u%%", level);
     }
-    front = back;
     return ESP_OK;
 }
 
@@ -306,7 +317,7 @@ static esp_err_t render_frame(const video_frame_t *frame)
         sample = esp_rom_crc32_le(sample, pixels + (info.height * row / 4 * stride + info.width / 4) * 2,
                                  info.width / 2);
     }
-    ESP_RETURN_ON_ERROR(present_pixels(info.width, info.height, stride, rows, true), TAG, "Present video");
+    ESP_RETURN_ON_ERROR(present_video(info.width, info.height, stride, rows), TAG, "Present video");
 #ifdef GUITION_FRAME_TIMING
     record_display_interval();
 #endif
@@ -339,8 +350,7 @@ static void render_task(void *arg)
         if (frame.draw_ui) {
             partial_ui_active = false;
             frame.draw_ui((uint16_t *)pixels);
-            const esp_err_t rendered = present_pixels(P4_UI_WIDTH, P4_UI_HEIGHT,
-                                                       P4_UI_WIDTH, P4_UI_HEIGHT, false);
+            const esp_err_t rendered = present_ui_change((panel_ui_rect_t){0, 0, P4_UI_WIDTH, P4_UI_HEIGHT});
             atomic_store(&ui_result, rendered);
             ESP_ERROR_CHECK_WITHOUT_ABORT(rendered);
             continue;
@@ -362,7 +372,7 @@ esp_err_t panel_video_init(void)
 {
     available = xQueueCreate(BUFFER_COUNT, sizeof(uint8_t *));
     pending = xQueueCreate(BUFFER_COUNT, sizeof(video_frame_t));
-    refresh = xSemaphoreCreateBinary();
+    refresh = xSemaphoreCreateBinaryStatic(&refresh_storage);
     finished = xSemaphoreCreateBinary();
     ESP_RETURN_ON_FALSE(available && pending && refresh && finished, ESP_ERR_NO_MEM, TAG, "Video queues");
     ESP_RETURN_ON_ERROR(start_panel(), TAG, "LCD initialization");
@@ -371,8 +381,10 @@ esp_err_t panel_video_init(void)
     const jpeg_decode_memory_alloc_cfg_t input = { .buffer_direction = JPEG_DEC_ALLOC_INPUT_BUFFER };
     const jpeg_decode_memory_alloc_cfg_t output = { .buffer_direction = JPEG_DEC_ALLOC_OUTPUT_BUFFER };
     const ppa_client_config_t ppa_cfg = { .oper_type = PPA_OPERATION_SRM, .data_burst_length = PPA_DATA_BURST_LENGTH_64 };
+    const ppa_client_config_t ui_ppa_cfg = { .oper_type = PPA_OPERATION_SRM, .data_burst_length = PPA_DATA_BURST_LENGTH_16 };
     ESP_RETURN_ON_ERROR(jpeg_new_decoder_engine(&engine, &decoder), TAG, "JPEG engine");
     ESP_RETURN_ON_ERROR(ppa_register_client(&ppa_cfg, &ppa), TAG, "PPA engine");
+    ESP_RETURN_ON_ERROR(ppa_register_client(&ui_ppa_cfg, &ui_ppa), TAG, "UI PPA engine");
     pixels = jpeg_alloc_decoder_mem(RGB_BYTES, &output, &pixels_capacity);
     ESP_RETURN_ON_FALSE(pixels, ESP_ERR_NO_MEM, TAG, "JPEG pixel buffer");
     for (unsigned i = 0; i < BUFFER_COUNT; ++i) {
@@ -397,6 +409,11 @@ esp_err_t panel_display_idle(void)
         ? atomic_load(&ui_result) : ESP_ERR_TIMEOUT;
 }
 
+esp_err_t panel_display_blank(bool blank)
+{
+    return set_backlight_duty(blank ? 0 : atomic_load(&brightness));
+}
+
 esp_err_t panel_display_suspend(void)
 {
     ESP_RETURN_ON_ERROR(panel_display_idle(), TAG, "Drain panel queue");
@@ -411,6 +428,7 @@ esp_err_t panel_display_suspend(void)
     ESP_RETURN_ON_ERROR(esp_ldo_release_channel(panel_supply), TAG, "Release DSI supply");
     panel_supply = NULL;
     front = 0;
+    refresh_remaining = 0;
     partial_ui_active = false;
     memset(output_w, 0, sizeof(output_w));
     memset(output_h, 0, sizeof(output_h));

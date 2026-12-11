@@ -139,7 +139,7 @@ static int destroy_socket(esp_transport_handle_t transport)
 
 esp_transport_handle_t p4_socket_transport_init(bool secure)
 {
-    if (p4_sdio_socket_init() != ESP_OK) {
+    if (!p4_sdio_link_ready()) {
         return NULL;
     }
     socket_transport_t *socket = calloc(1, sizeof(*socket));

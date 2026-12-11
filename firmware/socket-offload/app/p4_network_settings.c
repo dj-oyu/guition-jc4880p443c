@@ -4,22 +4,22 @@
 #include <stdatomic.h>
 #include <string.h>
 
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "offload_wire.h"
+#include "p4_ascii_keyboard.h"
+#include "p4_kana_keyboard.h"
 #include "p4_sdio_socket.h"
+#include "p4_text_entry.h"
 
 enum input_field { NO_INPUT, SSID, PASSWORD, AUTH_KEY };
-enum keyboard_mode { LOWER, UPPER, SYMBOLS };
-enum { KEY_X = 70, KEY_Y = 187, KEY_W = 64, KEY_H = 49, KEY_GAP = 4 };
 static const mu_area_t edit_box = { 270, 244, 474, 298 };
 static const mu_area_t check_box = { 530, 244, 718, 298 };
-static const char *const lower[] = { "1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm" };
-static const char *const upper[] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
-static const char *const symbols[] = { "!\"#$%&'()*", "+,-./:;<=>", "?@[\\]^_`{|", "}~" };
-static const char *const controls[] = { "Cancel", "Shift", "#+=", "Space", "Delete", "Apply" };
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static enum input_field field;
-static enum keyboard_mode mode;
+static p4_ascii_layout_t mode;
+static bool kana_available, kana_open;
+static p4_kana_keyboard_t kana;
 static unsigned used;
 static char entry[OFFLOAD_AUTH_MAX + 1];
 static char ssid[33];
@@ -47,19 +47,17 @@ static void key(const mu_dc_t *dc, mu_font_t font, mu_area_t box, const char *ca
          box.y1 + (mu_h(&box) - mu_font_line_h(font)) / 2, caption);
 }
 
-static mu_area_t letter_box(int row, int index)
+void p4_network_settings_init(void)
 {
-    return mu_rect(KEY_X + index * (KEY_W + KEY_GAP), KEY_Y + row * KEY_H, KEY_W, KEY_H - KEY_GAP);
+    kana_available = p4_kana_keyboard_init();
 }
 
-static mu_area_t control_box(int index)
+bool p4_network_kana_open(void)
 {
-    return mu_rect(KEY_X + index * 112, KEY_Y + 4 * KEY_H, 108, KEY_H - KEY_GAP);
-}
-
-static const char *const *rows(enum keyboard_mode layout)
-{
-    return layout == SYMBOLS ? symbols : layout == UPPER ? upper : lower;
+    portENTER_CRITICAL(&lock);
+    const bool open = kana_open;
+    portEXIT_CRITICAL(&lock);
+    return open;
 }
 
 bool p4_network_keyboard_open(void)
@@ -74,48 +72,47 @@ void p4_network_settings_cancel(void)
 {
     portENTER_CRITICAL(&lock);
     field = NO_INPUT;
-    mode = LOWER;
+    mode = P4_ASCII_LOWER;
+    kana_open = false;
     used = 0;
     zero(entry, sizeof(entry));
     zero(ssid, sizeof(ssid));
+    zero(&kana, sizeof(kana));
     portEXIT_CRITICAL(&lock);
 }
 
 static void draw_keyboard(const mu_dc_t *dc, mu_font_t font, enum input_field job,
-                          enum keyboard_mode layout, const char *value)
+                          p4_ascii_layout_t layout, const char *value,
+                          const p4_kana_keyboard_t *japanese)
 {
-    const mu_area_t area = mu_rect(47, 91, 706, 351);
-    mu_fill_vgrad(dc, &area, 0xe7e8ee, 0xc9cbd7);
-    const mu_area_t input = mu_rect(70, 133, 660, 42);
-    mu_fill(dc, &input, MU_RGB(0xfefefe));
-    mu_border(dc, &input, 1, MU_RGB(0x787b8a), MU_SIDE_ALL);
-    text(dc, font, 72, 93, job == SSID ? "Wi-Fi network name" :
-                          job == PASSWORD ? "Wi-Fi password (empty for open network)" : "Tailscale Auth Key");
-    const char *tail = value;
-    while (*tail && mu_text_width(font, tail) > 630) {
-        ++tail;
+    const mu_area_t area = mu_rect(0, 78, 800, 402);
+    mu_fill(dc, &area, MU_RGB(0xe7e8ee));
+    text(dc, font, P4_ENTRY_TITLE_X, P4_ENTRY_TITLE_Y, job == SSID ? "Wi-Fi network name" :
+         job == PASSWORD ? "Wi-Fi password (empty for open network)" : "Tailscale Auth Key");
+    key(dc, font, p4_text_entry_action, job == SSID ? "Next" : "Apply");
+    if (japanese) {
+        p4_kana_keyboard_draw(japanese, dc, &p4_text_entry_default);
+        return;
     }
-    text(dc, font, 82, 132, tail);
-    const char *const *layout_rows = rows(layout);
-    for (int row = 0; row < 4; ++row) {
-        for (int i = 0; layout_rows[row][i]; ++i) {
-            char caption[2] = { layout_rows[row][i], 0 };
-            key(dc, font, letter_box(row, i), caption);
-        }
+    mu_font_t value_font = font;
+    if (job == SSID && kana_available) {
+        value_font = p4_kana_keyboard_font();
     }
-    for (int i = 0; i < 6; ++i) {
-        const char *caption = i == 5 && job == SSID ? "Next" : controls[i];
-        key(dc, font, control_box(i), caption);
-    }
+    p4_text_entry_draw_text(dc, &p4_text_entry_default, value_font, value, true);
+    p4_ascii_draw(dc, font, layout, job == SSID && kana_available);
 }
 
 void p4_network_settings_draw(const mu_dc_t *dc, mu_font_t font, bool tailnet)
 {
     char display[OFFLOAD_AUTH_MAX + 1] = {0};
+    static p4_kana_keyboard_t japanese;
     portENTER_CRITICAL(&lock);
     const enum input_field job = field;
-    const enum keyboard_mode layout = mode;
-    if (job == SSID) {
+    const p4_ascii_layout_t layout = mode;
+    const bool japanese_open = kana_open;
+    if (japanese_open) {
+        japanese = kana;
+    } else if (job == SSID) {
         memcpy(display, entry, used);
     } else if (job != NO_INPUT) {
         const size_t shown = used > 42 ? 42 : used;
@@ -123,7 +120,7 @@ void p4_network_settings_draw(const mu_dc_t *dc, mu_font_t font, bool tailnet)
     }
     portEXIT_CRITICAL(&lock);
     if (job != NO_INPUT) {
-        draw_keyboard(dc, font, job, layout, display);
+        draw_keyboard(dc, font, job, layout, display, japanese_open ? &japanese : NULL);
         return;
     }
     const char *status = tailnet ? atomic_load(&auth_result) : atomic_load(&wifi_result);
@@ -134,8 +131,49 @@ void p4_network_settings_draw(const mu_dc_t *dc, mu_font_t font, bool tailnet)
     text(dc, font, 270, 336, tailnet ? "Use a Tailscale auth key" : "2.4 GHz Wi-Fi");
 }
 
+static void next_to_password(void)
+{
+    memcpy(ssid, entry, used);
+    ssid[used] = 0;
+    zero(entry, sizeof(entry));
+    used = 0;
+    field = PASSWORD;
+    mode = P4_ASCII_LOWER;
+}
+
+bool p4_network_kana_touch(int x, int y, bool pressed)
+{
+    const int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&lock);
+    const p4_kana_action_t action = kana_open ?
+        p4_kana_keyboard_touch(&kana, x, y, pressed, now, sizeof(ssid) - 1) : P4_KANA_IDLE;
+    if (action == P4_KANA_ABC) {
+        used = kana.input.text_bytes;
+        memcpy(entry, kana.input.text, used + 1);
+        kana_open = false;
+        zero(&kana, sizeof(kana));
+    }
+    portEXIT_CRITICAL(&lock);
+    return action != P4_KANA_IDLE;
+}
+
+bool p4_network_backspace_hit(int x, int y)
+{
+    portENTER_CRITICAL(&lock);
+    const bool hit = field != NO_INPUT && !kana_open &&
+                     p4_ascii_hit(mode, false, x, y) == P4_ASCII_DELETE;
+    portEXIT_CRITICAL(&lock);
+    return hit;
+}
+
 static void check_status(bool tailnet)
 {
+    if (!p4_sdio_link_ready()) {
+        const char *message = p4_sdio_link_retry() ? "Connecting to C6. Tap Check again." : "C6 unavailable";
+        if (tailnet) atomic_store(&auth_result, message);
+        else atomic_store(&wifi_result, message);
+        return;
+    }
     const int status = p4_sdio_configure(tailnet ? OFFLOAD_AUTH_STATUS : OFFLOAD_WIFI_STATUS, NULL, 0);
     const char *message;
     switch (status) {
@@ -200,54 +238,55 @@ bool p4_network_settings_click(int x, int y, bool tailnet)
         portEXIT_CRITICAL(&lock);
         return true;
     }
-    for (int i = 0; i < 6; ++i) {
-        const mu_area_t rect = control_box(i);
-        if (!mu_has_point(&rect, x, y)) {
-            continue;
-        }
-        if (i == 0) {
-            p4_network_settings_cancel();
-            return true;
-        }
-        if (i == 5 && field != SSID) {
+    portENTER_CRITICAL(&lock);
+    if (mu_has_point(&p4_text_entry_action, x, y)) {
+        if (field != SSID) {
+            portEXIT_CRITICAL(&lock);
             apply();
             return true;
         }
-        portENTER_CRITICAL(&lock);
-        const size_t limit = field == SSID ? 32 : field == PASSWORD ? 64 : OFFLOAD_AUTH_MAX;
-        if (i == 1) {
-            mode = mode == UPPER ? LOWER : UPPER;
-        } else if (i == 2) {
-            mode = mode == SYMBOLS ? LOWER : SYMBOLS;
-        } else if (i == 3 && used < limit && field != AUTH_KEY) {
-            entry[used++] = ' ';
-        } else if (i == 4 && used) {
-            entry[--used] = 0;
-        } else if (i == 5 && used) {
-            memcpy(ssid, entry, used);
-            zero(entry, sizeof(entry));
-            used = 0;
-            field = PASSWORD;
-            mode = LOWER;
+        if (kana_open) {
+            sc_kb_commit(&kana.input);
+            used = kana.input.text_bytes;
+            memcpy(entry, kana.input.text, used + 1);
+        }
+        if (used) {
+            kana_open = false;
+            zero(&kana, sizeof(kana));
+            next_to_password();
         }
         portEXIT_CRITICAL(&lock);
         return true;
     }
-    const char *const *layout = rows(mode);
-    for (int row = 0; row < 4; ++row) {
-        for (int i = 0; layout[row][i]; ++i) {
-            const mu_area_t rect = letter_box(row, i);
-            if (!mu_has_point(&rect, x, y)) {
-                continue;
-            }
-            portENTER_CRITICAL(&lock);
-            const size_t limit = field == SSID ? 32 : field == PASSWORD ? 64 : OFFLOAD_AUTH_MAX;
-            if (used < limit) {
-                entry[used++] = layout[row][i];
-            }
-            portEXIT_CRITICAL(&lock);
-            return true;
-        }
+    if (kana_open) {
+        portEXIT_CRITICAL(&lock);
+        return false;
     }
-    return false;
+    const int hit = p4_ascii_hit(mode, field == SSID && kana_available, x, y);
+    if (hit == P4_ASCII_KANA) {
+        p4_kana_keyboard_start(&kana, entry);
+        kana_open = true;
+        portEXIT_CRITICAL(&lock);
+        return true;
+    }
+    const size_t limit = field == SSID ? 32 : field == PASSWORD ? 64 : OFFLOAD_AUTH_MAX;
+    if (hit == P4_ASCII_SHIFT) {
+        mode = mode == P4_ASCII_UPPER ? P4_ASCII_LOWER : P4_ASCII_UPPER;
+    } else if (hit == P4_ASCII_SYMBOL) {
+        mode = mode == P4_ASCII_SYMBOLS ? P4_ASCII_LOWER : P4_ASCII_SYMBOLS;
+    } else if (hit == P4_ASCII_DELETE) {
+        if (!used) {
+            portEXIT_CRITICAL(&lock);
+            return false;
+        }
+        do {
+            --used;
+        } while (used && ((unsigned char)entry[used] & 0xc0) == 0x80);
+        entry[used] = 0;
+    } else if (used < limit && ((hit > 0 && hit < P4_ASCII_SHIFT) || (hit == P4_ASCII_SPACE && field != AUTH_KEY))) {
+        entry[used++] = hit == P4_ASCII_SPACE ? ' ' : (char)hit;
+        entry[used] = 0;
+    }
+    portEXIT_CRITICAL(&lock);
+    return hit != 0;
 }

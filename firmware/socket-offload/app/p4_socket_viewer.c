@@ -14,12 +14,23 @@
 #include "nvs_flash.h"
 #include "p4_panel.h"
 #include "p4_launcher.h"
+#ifdef GUITION_PANEL_LAUNCHER
+#include "p4_agent_view.h"
+#include "p4_workspace.h"
+#endif
+#ifdef GUITION_PROBE_SFTP
+#include "p4_probe.h"
+#endif
 #include "p4_rss.h"
 #include "p4_standby.h"
 #include "p4_sdio_socket.h"
 #include "p4_socket_transport.h"
 #include "p4_video_hud.h"
 #include "usb_config_line.h"
+
+#ifdef GUITION_C6_OTA_TRIAL
+void p4_c6_ota_trial(void);
+#endif
 
 static const char *TAG = "mjpeg_viewer";
 
@@ -169,34 +180,61 @@ void app_main(void)
     static char url[384];
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+#ifdef GUITION_C6_OTA_TRIAL
+    p4_c6_ota_trial();
+    return;
+#endif
     p4_standby_prepare_boot();
+#if defined(GUITION_PANEL_LAUNCHER) && !defined(GUITION_STANDBY_BENCH)
+    p4_workspace_mount();
+#endif
+#ifdef GUITION_PROBE_SFTP
+    const bool probe = p4_probe_prepare();
+#endif
 #ifdef GUITION_STANDBY_BENCH
     const esp_err_t bench_link = p4_sdio_link_start();
     if (bench_link != ESP_OK) {
         ESP_LOGE(TAG, "STAGE deep FAIL: SDIO recovery: %s", esp_err_to_name(bench_link));
         return;
     }
-    ESP_ERROR_CHECK(p4_sdio_socket_init());
     p4_standby_bench_gpio();
 #endif
     ESP_ERROR_CHECK(panel_video_init());
     p4_video_hud_start();
-#ifndef GUITION_STANDBY_BENCH
-    ESP_ERROR_CHECK(p4_sdio_link_start());
-    ESP_ERROR_CHECK(p4_sdio_socket_init());
-#else
+#ifdef GUITION_STANDBY_BENCH
     p4_standby_bench_display();
+#elif !defined(GUITION_NO_C6)
+    const esp_err_t link = p4_sdio_link_start();
+    if (link != ESP_OK) {
+        ESP_LOGW(TAG, "C6 unavailable at startup; P4 is running offline");
+    }
 #endif
-#ifndef GUITION_PANEL_LAUNCHER
-    ESP_ERROR_CHECK(load_url(url, sizeof(url)));
+#ifdef GUITION_PROBE_SFTP
+    if (probe && p4_sdio_link_ready()) {
+        p4_launcher_show_probe();
+    }
 #endif
     for (;;) {
 #ifdef GUITION_PANEL_LAUNCHER
         const unsigned page = p4_launcher_epoch();
         if (!(page & 1)) {
-            p4_standby_service();
-            p4_rss_service();
+            if (!p4_launcher_probe_service()) {
+                p4_agent_service();
+                if (!p4_agent_turn_pending()) {
+                    p4_standby_service();
+                    p4_rss_service();
+                }
+            }
             vTaskDelay(pdMS_TO_TICKS(40));
+            continue;
+        }
+        if (p4_agent_turn_pending()) {
+            vTaskDelay(pdMS_TO_TICKS(40));
+            continue;
+        }
+#endif
+        if (!p4_sdio_link_ready()) {
+            vTaskDelay(pdMS_TO_TICKS(500));
             continue;
         }
         if (!url[0] && load_url(url, sizeof(url)) != ESP_OK) {
@@ -204,6 +242,7 @@ void app_main(void)
             vTaskDelay(pdMS_TO_TICKS(500));
             continue;
         }
+#ifdef GUITION_PANEL_LAUNCHER
         if (page != p4_launcher_epoch()) {
             continue;
         }

@@ -1,6 +1,49 @@
 #include "p4_sdio_socket.h"
 
 #include <errno.h>
+
+#ifdef GUITION_NO_C6
+
+bool p4_sdio_link_ready(void)
+{
+    return false;
+}
+
+p4_sdio_socket_stats_t p4_sdio_socket_take_stats(void)
+{
+    return (p4_sdio_socket_stats_t){0};
+}
+
+int p4_sdio_socket_open(const char *host, uint16_t port, unsigned timeout_ms)
+{
+    (void)host;
+    (void)port;
+    (void)timeout_ms;
+    return ENOTCONN;
+}
+
+int p4_sdio_socket_read(void *data, size_t size, unsigned timeout_ms)
+{
+    (void)data;
+    (void)size;
+    (void)timeout_ms;
+    return -ENOTCONN;
+}
+
+int p4_sdio_socket_write(const void *data, size_t size, unsigned timeout_ms)
+{
+    (void)data;
+    (void)size;
+    (void)timeout_ms;
+    return -ENOTCONN;
+}
+
+void p4_sdio_socket_close(void)
+{
+}
+
+#else
+
 #include <stdatomic.h>
 #include <string.h>
 #include <sys/time.h>
@@ -25,6 +68,8 @@ static SemaphoreHandle_t credit_buffer_free;
 static offload_credit_t credit_packet;
 esp_err_t guition_sdio_credit_send(void *packet, uint16_t size, void (*release)(void *));
 static TaskHandle_t credit_task;
+static atomic_bool link_ready;
+static atomic_bool link_starting;
 static _Atomic uint32_t active;
 static _Atomic int terminal = -1;
 static _Atomic uint32_t remote_clock;
@@ -79,11 +124,52 @@ void guition_bulk_rx(const uint8_t *data, size_t length)
     xSemaphoreGive(receive_lock);
 }
 
-esp_err_t p4_sdio_link_start(void)
+static esp_err_t connect_link(void)
 {
+    ESP_RETURN_ON_ERROR(p4_sdio_socket_init(), "sdio_socket", "Initialize socket buffers");
     ESP_RETURN_ON_ERROR(esp_hosted_init(), "sdio_socket", "Initialize ESP-Hosted");
     ESP_RETURN_ON_ERROR(esp_hosted_connect_to_slave(), "sdio_socket", "Connect to C6");
     return esp_hosted_send_custom_data(OFFLOAD_START, NULL, 0);
+}
+
+bool p4_sdio_link_ready(void)
+{
+    return atomic_load(&link_ready);
+}
+
+static esp_err_t finish_link_start(void)
+{
+    const esp_err_t result = p4_sdio_link_ready() ? ESP_OK : connect_link();
+    atomic_store(&link_ready, result == ESP_OK);
+    atomic_store(&link_starting, false);
+    if (result == ESP_OK) {
+        ESP_LOGI("sdio_socket", "C6 link ready");
+    } else {
+        ESP_LOGW("sdio_socket", "C6 unavailable: %s", esp_err_to_name(result));
+    }
+    return result;
+}
+
+esp_err_t p4_sdio_link_start(void)
+{
+    if (p4_sdio_link_ready()) return ESP_OK;
+    if (atomic_exchange(&link_starting, true)) return ESP_ERR_INVALID_STATE;
+    return finish_link_start();
+}
+
+static void retry_link(void *unused)
+{
+    (void)unused;
+    finish_link_start();
+    vTaskDelete(NULL);
+}
+
+bool p4_sdio_link_retry(void)
+{
+    if (p4_sdio_link_ready() || atomic_exchange(&link_starting, true)) return true;
+    if (xTaskCreate(retry_link, "c6_reconnect", 4096, NULL, 4, NULL) == pdPASS) return true;
+    atomic_store(&link_starting, false);
+    return false;
 }
 
 esp_err_t p4_sdio_socket_init(void)
@@ -148,7 +234,7 @@ static int send_command(uint32_t session, uint16_t op, uint16_t value, const voi
 int p4_sdio_configure(uint16_t op, const void *data, size_t size)
 {
     static uint32_t serial;
-    if (!config_replies) {
+    if (!p4_sdio_link_ready()) {
         return -ENOTCONN;
     }
     if (size > OFFLOAD_WRITE_MAX) {
@@ -210,6 +296,7 @@ static int wait_status(unsigned timeout_ms)
 
 int p4_sdio_socket_open(const char *host, uint16_t port, unsigned timeout_ms)
 {
+    if (!p4_sdio_link_ready()) return ENOTCONN;
     size_t length = strlen(host);
     if (!stream || !port || !length || length > OFFLOAD_HOST_MAX) {
         return EINVAL;
@@ -314,3 +401,4 @@ void p4_sdio_socket_close(void)
         send_command(session, OFFLOAD_CLOSE, 0, NULL, 0);
     }
 }
+#endif

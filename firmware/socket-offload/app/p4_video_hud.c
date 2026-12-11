@@ -209,10 +209,19 @@ static void hud_task(void *arg)
     int64_t last = esp_timer_get_time();
     uint32_t previous_bytes = atomic_load_explicit(&total_jpeg_bytes, memory_order_relaxed);
     uint32_t previous_frames = panel_video_frames_presented();
+    p4_touch_sample_t last_touch = {0};
     for (;;) {
-        p4_touch_sample_t sample;
-        if (!p4_standby_busy() && p4_touch_read(&sample) == ESP_OK && !p4_launcher_touch(sample)) {
-            handle_touch(&gesture, sample);
+        if (!p4_standby_busy()) {
+            p4_touch_sample_t sample;
+            const esp_err_t status = p4_touch_read(&sample);
+            if (status == ESP_OK) last_touch = sample;
+            // A stationary finger can be held even between GT911 reports.
+            if ((status == ESP_OK || (status == ESP_ERR_NOT_FINISHED && last_touch.pressed)) &&
+                !p4_launcher_touch(last_touch)) {
+                handle_touch(&gesture, last_touch);
+            }
+        } else {
+            last_touch.pressed = false;
         }
 
         p4_rss_refresh_ui();

@@ -1,6 +1,7 @@
 #include "p4_settings.h"
 #include "p4_standby.h"
 #include "p4_network_settings.h"
+#include "p4_pc_setup.h"
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -11,13 +12,22 @@
 #include "p4_panel.h"
 
 enum { DEFAULT_BRIGHTNESS = 100, MIN_BRIGHTNESS = 10, BRIGHTNESS_STEP = 10 };
-enum { DISPLAY, CAMERA, WIFI, TAILNET, POWER, ABOUT, SETTINGS_PANES };
+enum {
+    DISPLAY,
+#ifndef GUITION_NO_C6
+    CAMERA, WIFI, TAILNET,
+#endif
+    PC_SETUP, POWER, ABOUT, SETTINGS_PANES
+};
 
 static const mu_area_t window = { 36, 26, 763, 453 };
 static const mu_area_t close_box = { 49, 35, 82, 68 };
 static const mu_area_t minus_box = { 271, 241, 337, 296 };
 static const mu_area_t plus_box = { 665, 241, 731, 296 };
+#ifndef GUITION_NO_C6
 static const mu_area_t hud_control = { 608, 190, 731, 242 };
+#endif
+static const mu_area_t usb_setup = { 270, 224, 466, 272 };
 static const struct {
     const char *key, *caption;
     uint8_t initial, step, limit;
@@ -37,7 +47,13 @@ static mu_area_t power_adjust(unsigned row, bool increase)
 {
     return mu_rect(increase ? 669 : 483, power_rows[row].y - 6, 55, 45);
 }
-static const char *const panes[] = { "Display", "Camera", "Wi-Fi", "Tailscale", "Power", "About" };
+static const char *const panes[] = {
+    [DISPLAY] = "Display",
+#ifndef GUITION_NO_C6
+    [CAMERA] = "Camera", [WIFI] = "Wi-Fi", [TAILNET] = "Tailscale",
+#endif
+    [PC_SETUP] = "PC Setup", [POWER] = "Power", [ABOUT] = "About",
+};
 static mu_font_t font;
 static _Atomic unsigned pane = DISPLAY;
 static _Atomic unsigned brightness = DEFAULT_BRIGHTNESS;
@@ -45,7 +61,7 @@ static _Atomic bool camera_hud, save_failed;
 
 static mu_area_t tab(unsigned index)
 {
-    return mu_rect(57, 100 + 55 * index, 158, 46);
+    return mu_rect(57, 100 + 48 * index, 158, 42);
 }
 
 static void fill(const mu_dc_t *dc, int x, int y, int width, int height, uint32_t color)
@@ -161,6 +177,7 @@ void p4_settings_draw(uint16_t *pixels)
         fill(&dc, 362, 256, 278 * level / 100, 25, 0x8888c3);
         button(&dc, &minus_box, "-", level > MIN_BRIGHTNESS);
         button(&dc, &plus_box, "+", level < DEFAULT_BRIGHTNESS);
+#ifndef GUITION_NO_C6
     } else if (selected == CAMERA) {
         label(&dc, 270, 116, "Camera");
         label(&dc, 270, 196, "Show bandwidth and FPS");
@@ -169,6 +186,13 @@ void p4_settings_draw(uint16_t *pixels)
         label(&dc, 270, 266, "Applies when Camera opens");
     } else if (selected == WIFI || selected == TAILNET) {
         p4_network_settings_draw(&dc, font, selected == TAILNET);
+#endif
+    } else if (selected == PC_SETUP) {
+        label(&dc, 270, 116, "PC Setup");
+        label(&dc, 270, 175, p4_pc_setup_status());
+        if (!p4_pc_setup_busy()) {
+            button(&dc, &usb_setup, "Enable USB setup", true);
+        }
     } else if (selected == POWER) {
         label(&dc, 270, 116, "Power");
         for (unsigned i = 0; i < sizeof(power_rows) / sizeof(power_rows[0]); ++i) {
@@ -190,7 +214,11 @@ void p4_settings_draw(uint16_t *pixels)
         char version[48];
         snprintf(version, sizeof(version), "ESP-IDF %.28s", esp_get_idf_version());
         label(&dc, 270, 116, "GUITION JC4880P443C");
+#ifdef GUITION_NO_C6
+        label(&dc, 270, 179, "ESP32-P4");
+#else
         label(&dc, 270, 179, "ESP32-P4 + ESP32-C6");
+#endif
         label(&dc, 270, 231, "Display 800 x 480");
         label(&dc, 270, 283, version);
     }
@@ -202,27 +230,40 @@ void p4_settings_draw(uint16_t *pixels)
 bool p4_settings_close_hit(int x, int y)
 {
     const mu_area_t hit = mu_rect(39, 27, 54, 50);
-    if (!mu_has_point(&hit, x, y)) {
+    if (!mu_has_point(&hit, x, y) || p4_pc_setup_busy()) {
         return false;
     }
+#ifndef GUITION_NO_C6
     p4_network_settings_cancel();
+#endif
     return true;
 }
 
 bool p4_settings_click(int x, int y)
 {
+    if (p4_pc_setup_busy()) {
+        return false;
+    }
     const unsigned selected = atomic_load(&pane);
+#ifndef GUITION_NO_C6
     if (p4_network_keyboard_open()) {
         return p4_network_settings_click(x, y, selected == TAILNET);
     }
+#endif
     for (unsigned i = 0; i < SETTINGS_PANES; ++i) {
         const mu_area_t item = tab(i);
         if (mu_has_point(&item, x, y)) {
             return atomic_exchange(&pane, i) != i;
         }
     }
+#ifndef GUITION_NO_C6
     if (selected == WIFI || selected == TAILNET) {
         return p4_network_settings_click(x, y, selected == TAILNET);
+    }
+#endif
+    if (selected == PC_SETUP && mu_has_point(&usb_setup, x, y)) {
+        p4_pc_setup_start();
+        return true;
     }
     if (selected == POWER) {
         for (unsigned i = 0; i < sizeof(power_rows) / sizeof(power_rows[0]); ++i) {
@@ -241,12 +282,14 @@ bool p4_settings_click(int x, int y)
         }
         return false;
     }
+#ifndef GUITION_NO_C6
     if (selected == CAMERA && mu_has_point(&hud_control, x, y)) {
         const bool on = !p4_settings_camera_hud();
         atomic_store(&camera_hud, on);
         save_u8("camera_hud", on);
         return true;
     }
+#endif
     if (selected == DISPLAY) {
         unsigned level = atomic_load(&brightness);
         if (mu_has_point(&minus_box, x, y) && level > MIN_BRIGHTNESS) {

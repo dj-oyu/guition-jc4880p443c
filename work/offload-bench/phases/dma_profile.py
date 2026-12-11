@@ -53,7 +53,7 @@ def build_p4(here, perf=False, long_run=False, irq_ms=None, hold_ms=None, stream
              count_dma_only=False, borrow_rx=False, handoff_stats=False, pending_probe=None,
              timeline=False, live_timeline=False, rx_pool_backpressure=False, hardware=False,
              clock20=False, exact_rx_length=False, cmd53_8k=False, sample_phase_sweep=False,
-             sample_phase1=False, panel_mjpeg=False, socket_offload=False, socket_rx_profile=False, socket_path_bench=None, socket_uncached_desc=False, socket_rx_ab=False, socket_uncached_rx=False, socket_batched_rx_sync=False):
+             sample_phase1=False, panel_mjpeg=False, socket_offload=False, socket_rx_profile=False, socket_path_bench=None, socket_uncached_desc=False, socket_rx_ab=False, socket_uncached_rx=False, socket_batched_rx_sync=False, no_c6=False):
     bench = here.parent
     work = bench.parent
     originals = {}
@@ -294,23 +294,39 @@ static uint32_t relay_offset, relay_packets;""")
             label += "-lan-hardware"
         if clock20:
             label += "-sdio20mhz"
-        if socket_offload:
-            label = "socket-offload"
-            driver = bench / "p4-bulk/local/espressif__esp_hosted/host/drivers/transport/sdio/sdio_drv.c"
-            anchor = "void check_if_max_freq_used(uint8_t chip_type)"
-            edit(driver, anchor, """esp_err_t guition_sdio_credit_send(void *packet, uint16_t size,
+        if socket_offload or no_c6:
+            label = "no-c6" if no_c6 else "socket-offload"
+            main = bench / "p4-bulk/main"
+            source = work.parent / "firmware/socket-offload"
+            if no_c6:
+                edit(bench / "optimize/p4-tick.sdkconfig", "CONFIG_ESP_HOSTED_ENABLED=y",
+                     "# CONFIG_ESP_HOSTED_ENABLED is not set")
+            else:
+                driver = bench / "p4-bulk/local/espressif__esp_hosted/host/drivers/transport/sdio/sdio_drv.c"
+                anchor = "void check_if_max_freq_used(uint8_t chip_type)"
+                edit(driver, anchor, """esp_err_t guition_sdio_credit_send(void *packet, uint16_t size,
         void (*release)(void *))
 {
     return esp_hosted_tx(ESP_TEST_IF, 0, packet, size, 0, packet, release, 0);
 }
 
 """ + anchor)
-            main = bench / "p4-bulk/main"
-            source = work.parent / "firmware/socket-offload"
+                edit(driver.parents[3] / "api/src/esp_hosted_api.c",
+                     "ESP_ERROR_CHECK_WITHOUT_ABORT(transport_drv_reconfigure());\n\treturn ESP_OK;",
+                     "return transport_drv_reconfigure();")
+                edit(driver.parent.parent / "transport_drv.c",
+                     "static int retry_slave_connection = 0;",
+                     "int retry_slave_connection = 0;")
             common = source.parent / "common"
             mu = source.parent / "components/mu_render"
+            kana = source.parent / "components/p4_kana_keyboard"
+            probe = source.parent / "components/probe_tools"
+            lua = source.parent / "components/probe_lua"
+            agent = source.parent / "components/zclaw_agent"
             edit(bench / "p4-bulk/CMakeLists.txt", "project(offload_sink)",
-                 f'list(APPEND EXTRA_COMPONENT_DIRS "{mu.as_posix()}")\nproject(offload_sink)')
+                 'list(APPEND EXTRA_COMPONENT_DIRS ' +
+                 " ".join(f'"{component.as_posix()}"' for component in (mu, kana, probe, lua, agent)) +
+                 ')\nproject(offload_sink)')
             edit(main / "p4_sink.c", (main / "p4_sink.c").read_text(encoding="utf-8"),
                  (source / "app/p4_socket_viewer.c").read_text(encoding="utf-8"))
             if socket_path_bench:
@@ -343,24 +359,70 @@ static uint32_t relay_offset, relay_packets;""")
                 source / "services/p4_socket_transport.c", source / "platform/guition/p4_touch.c",
                 source / "platform/guition/p4_touch_lp.c",
                 source / "app/p4_video_hud.c", source / "app/p4_launcher.c",
-                source / "app/p4_settings.c", source / "app/p4_network_settings.c",
+                source / "app/p4_settings.c",
                 source / "app/p4_rss.c", source / "app/p4_standby.c", common / "mjpeg_multipart.c",
+                source / "app/p4_workspace.c", source / "app/p4_agent_view.c",
+                source / "app/p4_agent_runtime.c", source / "app/p4_device_catalog.c",
+                source / "app/p4_agent_store.c",
+                source / "app/p4_agent_markup.c",
+                source / "app/p4_pc_setup.c",
                 source / "services/zero_wire_feed.c",
             )
+            if not no_c6:
+                sources += (source / "app/p4_network_settings.c",)
+            for old, new in (
+                ("CONFIG_FATFS_LFN_NONE=y", "# CONFIG_FATFS_LFN_NONE is not set"),
+                ("# CONFIG_FATFS_LFN_HEAP is not set",
+                 "CONFIG_FATFS_LFN_HEAP=y\nCONFIG_FATFS_API_ENCODING_UTF_8=y"),
+                ("# CONFIG_FATFS_USE_LABEL is not set", "CONFIG_FATFS_USE_LABEL=y"),
+            ):
+                edit(bench / "optimize/p4-tick.sdkconfig", old, new)
+            # The bundled FatFs implements exFAT but ESP-IDF 5.5 exposes no Kconfig switch.
+            edit(work / "idf554/components/fatfs/src/ffconf.h",
+                 "#define FF_FS_EXFAT\t\t0", "#define FF_FS_EXFAT\t\t1")
+            if "--probe-sftp" in sys.argv[2:]:
+                sources += (source / "app/p4_probe.c",)
+                label += "-probe-sftp"
+            if c6_ota_trial:
+                sources += (source / "experiments/p4_c6_ota_trial.c",)
+                cmake = main / "CMakeLists.txt"
+                current = cmake.read_text(encoding="utf-8")
+                edit(cmake, current, current + "\n"
+                     f'configure_file("{c6_ota_trial.as_posix()}" "${{CMAKE_CURRENT_BINARY_DIR}}/c6_ota_trial.bin" COPYONLY)\n'
+                     'target_add_binary_data(${COMPONENT_LIB} "${CMAKE_CURRENT_BINARY_DIR}/c6_ota_trial.bin" BINARY)\n'
+                     'target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_C6_OTA_TRIAL)\n')
+                label += "-c6-ota-trial"
             includes = (source / "app", source / "services", source / "protocol", common)
             edit(main / "CMakeLists.txt", 'SRCS "p4_sink.c"',
                  'SRCS "p4_sink.c" ' + " ".join(f'"{path.as_posix()}"' for path in sources))
             edit(main / "CMakeLists.txt", 'INCLUDE_DIRS "."',
                  'INCLUDE_DIRS "." ' + " ".join(f'"{path.as_posix()}"' for path in includes))
-            edit(main / "CMakeLists.txt", "PRIV_REQUIRES ", "PRIV_REQUIRES esp_http_client esp_driver_usb_serial_jtag esp_driver_i2c mbedtls tcp_transport mu_render ulp ")
+            edit(main / "CMakeLists.txt", "PRIV_REQUIRES ",
+                 "PRIV_REQUIRES esp_http_client esp_driver_usb_serial_jtag esp_driver_i2c "
+                 "mbedtls tcp_transport http_parser mu_render p4_kana_keyboard probe_tools probe_lua zclaw_agent "
+                 "ulp fatfs sdmmc esp_driver_sdmmc esp_driver_gpio esp_hw_support esp_event json ")
             if not socket_path_bench:
                 cmake = main / "CMakeLists.txt"
                 current = cmake.read_text(encoding="utf-8")
                 edit(cmake, current, current + "\n"
                      "target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_PANEL_LAUNCHER)\n")
+            if no_c6:
+                cmake = main / "CMakeLists.txt"
+                current = cmake.read_text(encoding="utf-8")
+                edit(cmake, current, current + "\n"
+                     "target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_NO_C6)\n")
+            if "--probe-sftp" in sys.argv[2:]:
+                cmake = main / "CMakeLists.txt"
+                current = cmake.read_text(encoding="utf-8")
+                edit(cmake, current, current + "\n"
+                     "target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_PROBE_SFTP)\n")
             edit(bench / "optimize/p4-tick.sdkconfig",
                  "# CONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT is not set",
                  "CONFIG_ESP_HTTP_CLIENT_ENABLE_CUSTOM_TRANSPORT=y")
+            # A draft save can disable the flash cache while the LCD is scanning out.
+            edit(bench / "optimize/p4-tick.sdkconfig",
+                 "# CONFIG_LCD_DSI_ISR_CACHE_SAFE is not set",
+                 "CONFIG_LCD_DSI_ISR_CACHE_SAFE=y")
             edit(bench / "optimize/p4-tick.sdkconfig", "# CONFIG_ULP_COPROC_ENABLED is not set",
                  "CONFIG_ULP_COPROC_ENABLED=y\nCONFIG_ULP_COPROC_TYPE_LP_CORE=y\nCONFIG_ULP_COPROC_RESERVE_MEM=4096")
             cmake = main / "CMakeLists.txt"
@@ -373,8 +435,9 @@ static uint32_t relay_offset, relay_packets;""")
                  '"${IDF_PATH}/components/esp_adc/include" "${IDF_PATH}/components/esp_adc/esp32p4/include")\n' +
                  f'ulp_embed_binary(p4_touch_wake_lp "{(touch / "p4_touch_lp_program.c").as_posix()}" '
                  f'"{(touch / "p4_touch_lp.c").as_posix()}")\n')
-            hook = "\trelease_slave_reset_gpio_post_wakeup();"
-            edit(driver, hook, hook + """
+            if not no_c6:
+                hook = "\trelease_slave_reset_gpio_post_wakeup();"
+                edit(driver, hook, hook + """
     extern bool guition_deep_resume_preserve_c6(void);
     if (guition_deep_resume_preserve_c6()) {
         const int rc = transport_card_init(bus_handle, CARD_INIT_TIMEOUT_MS);
@@ -414,18 +477,38 @@ if __name__ == "__main__":
              "--pending-observe", "--pending-drain", "--timeline", "--timeline-live", "--rx-pool-backpressure",
              "--hardware", "--clock20", "--exact-rx-length", "--cmd53-8k", "--sample-phase-sweep",
              "--sample-phase1", "--panel-mjpeg", "--socket-offload", "--socket-rx-profile", "--socket-uncached-desc", "--socket-rx-ab", "--socket-uncached-rx", "--socket-batched-rx-sync", "--frame-timing", "--standby-bench"}
+    flags.update(("--probe-sftp", "--no-c6"))
     path_args = [arg for arg in sys.argv[2:] if arg.startswith("--socket-path-bench=")]
+    ota_args = [arg for arg in sys.argv[2:] if arg.startswith("--c6-ota-trial-image=")]
+    c6_ota_trial = None
+    if ota_args:
+        if len(ota_args) != 1 or "--socket-offload" not in sys.argv[2:] or path_args or any(
+            flag in sys.argv[2:] for flag in ("--probe-sftp", "--standby-bench")
+        ):
+            raise SystemExit("--c6-ota-trial-image requires the standard socket-offload build")
+        c6_ota_trial = Path(ota_args[0].partition("=")[2]).resolve(strict=True)
+        if any(ch in c6_ota_trial.as_posix() for ch in ('"', "$", ";")):
+            raise SystemExit("Unsupported OTA trial image path")
+        image = c6_ota_trial.read_bytes()
+        if not image.startswith(b"\xe9") or len(image) > 1920 * 1024 or any(
+            marker not in image for marker in (b"GUITION C6 TCP probe", b"Restoring previous C6 OTA slot")
+        ):
+            raise SystemExit("Expected a C6 TCP probe image with timed slot restoration")
     path_bench = path_args[0].split("=", 1)[1] if path_args else None
     if len(path_args) > 1 or path_args and "--socket-offload" not in sys.argv[2:]:
         raise SystemExit("--socket-path-bench is a single LAN,TAILNET IPv4 pair and requires --socket-offload")
-    if (sys.argv[1:2] != ["p4"] or set(sys.argv[2:]) - (flags | interval_options | set(path_args))
+    if (sys.argv[1:2] != ["p4"] or set(sys.argv[2:]) - (flags | interval_options | set(path_args) | set(ota_args))
             or len(set(sys.argv[2:]) & interval_options) > 1):
         raise SystemExit("Usage: dma_profile.py p4 [--perf] [--long] [--stream] [--fenced] [--logical-tail] "
                          "[--diagnose-stream] [--limit-cmd53] [--eight-dma-desc] [--pie-copy|--compare-pie-copy] "
                          "[--irq1|--irq5|--hold1|--hold2|--hold4|--hold6|--hold8|--hold10] "
                          "[--compact-relay] [--decode-reference] [--dma-counts] [--borrow-rx] [--handoff-stats] "
                          "[--rx-pool-backpressure] [--hardware] [--clock20] [--exact-rx-length] [--cmd53-8k] "
-                         "[--sample-phase-sweep|--sample-phase1] [--panel-mjpeg] [--socket-offload] [--socket-rx-profile]")
+                         "[--sample-phase-sweep|--sample-phase1] [--panel-mjpeg] [--socket-offload] [--socket-rx-profile] [--no-c6]")
+    no_c6 = "--no-c6" in sys.argv[2:]
+    if no_c6 and (not {"--hardware", "--panel-mjpeg"} <= set(sys.argv[2:]) or
+                  {"--socket-offload", "--standby-bench", "--frame-timing"} & set(sys.argv[2:])):
+        raise SystemExit("--no-c6 requires --hardware --panel-mjpeg and a launcher build without SDIO diagnostics")
     if "--frame-timing" in sys.argv[2:] and "--panel-mjpeg" not in sys.argv[2:]:
         raise SystemExit("--frame-timing requires --panel-mjpeg")
     if "--panel-mjpeg" in sys.argv[2:] and (
@@ -434,6 +517,9 @@ if __name__ == "__main__":
         raise SystemExit("--panel-mjpeg requires --hardware and cannot use --decode-reference")
     if "--socket-offload" in sys.argv[2:] and "--panel-mjpeg" not in sys.argv[2:]:
         raise SystemExit("--socket-offload requires --panel-mjpeg")
+    if "--probe-sftp" in sys.argv[2:] and (
+            "--socket-offload" not in sys.argv[2:] or path_bench or "--standby-bench" in sys.argv[2:]):
+        raise SystemExit("--probe-sftp requires the normal --socket-offload launcher build")
     if "--socket-batched-rx-sync" in sys.argv[2:] and (
             not {"--stream", "--socket-offload", "--socket-rx-profile"} <= set(sys.argv[2:]) or
             "--socket-uncached-rx" in sys.argv[2:]):
@@ -483,4 +569,5 @@ if __name__ == "__main__":
              socket_uncached_desc="--socket-uncached-desc" in sys.argv[1:],
              socket_rx_ab="--socket-rx-ab" in sys.argv[1:],
              socket_uncached_rx="--socket-uncached-rx" in sys.argv[1:],
-             socket_batched_rx_sync=hardware_socket_viewer or "--socket-batched-rx-sync" in sys.argv[1:])
+             socket_batched_rx_sync=hardware_socket_viewer or "--socket-batched-rx-sync" in sys.argv[1:],
+             no_c6=no_c6)

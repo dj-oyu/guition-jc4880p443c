@@ -7,6 +7,11 @@ exchange application data over ESP-Hosted SDIO.
 
 ## Features
 
+- **Agent.** Use the touchscreen to chat with a model, resume saved sessions,
+  edit workspace files, run Lua scripts, and read the two JP1 probe inputs.
+  [Agent setup and tool registration](firmware/components/zclaw_agent/README.md)
+  [Agent UI specification](docs/agent-ui-spec.md)
+  [Board I/O catalog and Lua GPIO API](docs/guition-board-io.md)
 - **Camera viewer.** Play MJPEG streams over HTTP or HTTPS from the LAN or
   tailnet. The P4 uses its hardware JPEG decoder and displays the video on
   the 800 × 480 touchscreen. Tap to show bandwidth and FPS, then drag the
@@ -20,7 +25,8 @@ exchange application data over ESP-Hosted SDIO.
   from the touchscreen. Settings also provides brightness, camera overlay,
   and power controls.
 - **Timed standby.** Lock the screen manually or after a configurable
-  period of inactivity on the home screen. The P4 starts in Light-sleep
+  period of inactivity on the home screen. With an active P4 USB connection,
+  only the backlight turns off. Otherwise the P4 starts in Light-sleep
   and moves to Deep-sleep after a second configurable delay. The P4's LP
   core checks for touch in Deep-sleep while the C6 keeps Wi-Fi and the
   tailnet session active.
@@ -28,6 +34,34 @@ exchange application data over ESP-Hosted SDIO.
   two-window interface drawn with mu. The reader supports headline
   rotation, article selection, and full-text scrolling. Scrolling redraws
   the affected area of the display.
+
+## PC setup for Wi-Fi and Agent
+
+Connect the P4 USB serial port and run the setup wizard from the repository root.
+
+```powershell
+uv run --with pyserial tools/guition_agent_setup.py
+```
+
+Choose Wi-Fi, Agent, or both. When prompted, open **Settings → PC Setup**
+on the GUITION and select **Enable USB setup**. The C6 saves a Wi-Fi profile
+after connecting. The P4 saves the model configuration in flash and uses it
+after a restart. Agent also uses internal flash for its workspace when no
+microSD workspace is present. This requires the current P4 partition table.
+
+## First-time camera setup
+
+Connect the P4's USB serial port to your PC and install the Python
+`pyserial` package. Run the camera setup wizard from the repository root.
+
+```powershell
+python tools/guition_usb_config.py
+```
+
+Select the P4 port, open **Camera** on the device, and enter the HTTP or
+HTTPS MJPEG URL when prompted. The input is hidden in the terminal. The
+P4 stores the URL in its flash and uses it when Camera opens again.
+The USB setup prompt is available while the P4 has no saved URL.
 
 ## Hardware benchmark
 
@@ -71,6 +105,20 @@ python -B work/offload-bench/phases/dma_profile.py p4 --long --stream --fenced -
 The P4 opens on the home screen. Tap **Camera** to open the saved MJPEG stream,
 and tap the house icon to return home and close the stream. Tap the video to
 show or hide bandwidth and FPS. Drag the overlay to move it.
+If the C6 fails to start, the P4 keeps the home screen available. Use **Check**
+in Wi-Fi or Tailnet settings to retry the C6 connection.
+
+For a board with an absent or failed C6, build the offline P4 image:
+
+```powershell
+python -B work/offload-bench/phases/dma_profile.py p4 --hardware --panel-mjpeg --no-c6
+```
+
+`--no-c6` defines `GUITION_NO_C6` and disables ESP-Hosted. Display, touch,
+standby with touch or timer wake, PC Setup over P4 USB, and local Agent sessions
+are available. The launcher omits Camera and Zero Wire, and Settings omits
+Camera, Wi-Fi and Tailscale. Model requests require a network connection. The
+merged P4 image is `work/offload-bench/optimize/bulk-no-c6-p4.bin`.
 
 **Settings** controls panel brightness and the camera's default HUD state.
 Both preferences are saved on the P4. The Wi-Fi pane accepts a 2.4 GHz network
@@ -83,7 +131,9 @@ In **Settings → Power**, **Lock after idle** sets how long the home
 screen can sit untouched before locking (default 1 minute). **Deep sleep
 after lock** sets how long the P4 stays in Light-sleep before switching to
 Deep-sleep (default 2 minutes). The home screen **Lock** button starts
-Light-sleep immediately. Tap the screen to wake. The P4 checks the GT911
+the standby sequence immediately. An active P4 USB connection keeps the P4
+awake with the backlight off. Tap the screen to wake it, or disconnect the P4
+USB cable to let it enter Light-sleep. The P4 checks the GT911
 every 100 ms during standby, using the LP core in Deep-sleep. The C6
 continues to run Wi-Fi and Tailscale.
 
@@ -103,6 +153,8 @@ For a diagnostic build, add `--live-socket-profile` on C6 and `--frame-timing`
 on P4. The commands above leave periodic diagnostic logging off.
 
 The app images are `work/offload-bench/bulk-c6-build/network_adapter.bin` and `work/offload-bench/bulk-p4-build/offload_sink.bin`. The build scripts also generate merged images for the bench.
+
+For an inbound Tailnet diagnostic, add `--tailnet-accept-probe` to the C6 command. The diagnostic listens on TCP 22 on the WireGuard interface using the existing tailnet packet filter. An allowed client can connect and read the fixed line `GUITION C6 TCP probe` before the connection closes. Use a plain TCP client for this test. The diagnostic is intended for temporary firmware validation.
 
 ## Earlier P4 tailnet prototype
 

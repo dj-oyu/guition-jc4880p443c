@@ -99,6 +99,8 @@ typedef struct {
 void mu_font_set_icons(const mu_icon_t *icons);
 
 int mu_font_line_h(mu_font_t f);
+int mu_font_baseline(mu_font_t f);
+bool mu_font_has(mu_font_t f, uint32_t codepoint);
 int mu_text_width(mu_font_t f, const char *s);
 size_t mu_text_fit(mu_font_t f, const char *s, size_t bytes, int width);
 // One line of text with its line top at y (no wrapping; for buttons and keys).

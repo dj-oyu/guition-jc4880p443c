@@ -4,6 +4,7 @@
 #include <stdatomic.h>
 
 #include "driver/gpio.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_attr.h"
 #include "esp_check.h"
 #include "esp_sleep.h"
@@ -18,7 +19,10 @@
 #include "p4_touch.h"
 #include "p4_touch_lp.h"
 
-enum { C6_WAKE_PIN = GPIO_NUM_6, TOUCH_WAKE_PIN = GPIO_NUM_21, C6_RESET_PIN = GPIO_NUM_54 };
+enum { TOUCH_WAKE_PIN = GPIO_NUM_21 };
+#ifndef GUITION_NO_C6
+enum { C6_WAKE_PIN = GPIO_NUM_6, C6_RESET_PIN = GPIO_NUM_54 };
+#endif
 
 static const char *const TAG = "p4_standby";
 static _Atomic bool requested;
@@ -57,14 +61,19 @@ void p4_standby_prepare_boot(void)
         return;
     }
 
+#ifndef GUITION_NO_C6
     gpio_set_level(C6_RESET_PIN, 1);
     gpio_set_direction(C6_RESET_PIN, GPIO_MODE_OUTPUT);
     gpio_hold_dis(C6_RESET_PIN);
+#endif
     resume_cookie = 0;
     const unsigned touch_result = p4_touch_lp_stop();
     atomic_store(&status, cause == ESP_SLEEP_WAKEUP_ULP ?
                          (touch_result == 1 ? "Deep sleep: touch" : "Deep sleep: touch bus error") :
-                         cause == ESP_SLEEP_WAKEUP_EXT1 ? "Deep sleep: C6" : "Deep sleep: timer");
+#ifndef GUITION_NO_C6
+                         cause == ESP_SLEEP_WAKEUP_EXT1 ? "Deep sleep: C6" :
+#endif
+                         "Deep sleep: timer");
     ESP_LOGI(TAG, "Deep resume cause=%d ext1=0x%llx touch=%u", cause,
              (unsigned long long)esp_sleep_get_ext1_wakeup_status(), touch_result);
 }
@@ -75,26 +84,34 @@ static esp_err_t deep_after_lock(void)
     if (err == ESP_OK) {
         err = esp_sleep_enable_ulp_wakeup();
     }
+#ifndef GUITION_NO_C6
     if (err == ESP_OK) {
         err = esp_sleep_enable_ext1_wakeup_io(UINT64_C(1) << C6_WAKE_PIN,
                                              ESP_EXT1_WAKEUP_ANY_HIGH);
     }
+#endif
     if (err == ESP_OK) {
         err = esp_sleep_enable_timer_wakeup(UINT64_C(900000000));
     }
+#ifndef GUITION_NO_C6
     if (err == ESP_OK) {
         err = gpio_hold_en(C6_RESET_PIN);
-        if (err == ESP_OK) {
-            ESP_LOGI(TAG, "P4 entering timed Deep-sleep, LP touch ready");
-            resume_cookie = resume_magic;
-            p4_touch_lp_arm();
-            err = esp_deep_sleep_try_to_start();
-            resume_cookie = 0;
-            gpio_hold_dis(C6_RESET_PIN);
-        }
+    }
+#endif
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "P4 entering timed Deep-sleep, LP touch ready");
+        resume_cookie = resume_magic;
+        p4_touch_lp_arm();
+        err = esp_deep_sleep_try_to_start();
+        resume_cookie = 0;
+#ifndef GUITION_NO_C6
+        gpio_hold_dis(C6_RESET_PIN);
+#endif
     }
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ULP);
+#ifndef GUITION_NO_C6
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT1);
+#endif
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
     p4_touch_lp_stop();
     ESP_LOGW(TAG, "Deep sleep unavailable: %s", esp_err_to_name(err));
@@ -149,9 +166,12 @@ static esp_err_t light_sleep(bool timed_wake, uint64_t *gpio_wake, bool *touch_p
     *gpio_wake = 0;
     *touch_polled = false;
     last_wake_cause = ESP_SLEEP_WAKEUP_UNDEFINED;
+#ifndef GUITION_NO_C6
     ESP_RETURN_ON_ERROR(configure_wake_pin(C6_WAKE_PIN, true), TAG, "C6 wake line");
+    bool reset_held = false;
+#endif
     esp_err_t err = ESP_OK;
-    bool touch_enabled = false, reset_held = false, touch_high = false;
+    bool touch_enabled = false, touch_high = false;
     if (!timed_wake) {
         err = p4_touch_wake_level(&touch_high);
         if (err == ESP_OK) {
@@ -162,27 +182,40 @@ static esp_err_t light_sleep(bool timed_wake, uint64_t *gpio_wake, bool *touch_p
             err = wait_touch_idle(touch_high);
         }
     }
+#ifndef GUITION_NO_C6
     if (err == ESP_OK) {
         err = gpio_hold_en(C6_RESET_PIN);
         reset_held = err == ESP_OK;
     }
+#endif
     if (err == ESP_OK) {
         err = esp_sleep_enable_gpio_wakeup();
     }
+#ifndef GUITION_NO_C6
     if (err == ESP_OK && timed_wake) {
         const uint32_t delay_ms = 1800;
         if (p4_sdio_configure(OFFLOAD_WAKE_ARM, &delay_ms, sizeof(delay_ms)) != 0) {
             err = ESP_ERR_INVALID_RESPONSE;
         }
     }
+#endif
     if (err == ESP_OK) {
+#ifndef GUITION_NO_C6
         ESP_LOGI(TAG, "P4 entering light sleep: C6=%d touch=%d active=%d test=%d",
                  gpio_get_level(C6_WAKE_PIN), touch_enabled ? gpio_get_level(TOUCH_WAKE_PIN) : -1,
                  touch_enabled ? touch_high : -1, timed_wake);
+#else
+        ESP_LOGI(TAG, "P4 entering light sleep: touch=%d active=%d",
+                 touch_enabled ? gpio_get_level(TOUCH_WAKE_PIN) : -1,
+                 touch_enabled ? touch_high : -1);
+#endif
         enum { TOUCH_POLL_US = 100000 };
         const int64_t deep_after_us = (int64_t)p4_settings_power_seconds(true) * 1000000;
         const int64_t start = esp_timer_get_time();
         do {
+            if (!timed_wake && usb_serial_jtag_is_connected()) {
+                break;
+            }
             err = esp_sleep_enable_timer_wakeup(timed_wake ? 6000000 : TOUCH_POLL_US);
             if (err == ESP_OK) {
                 err = esp_light_sleep_start();
@@ -193,9 +226,11 @@ static esp_err_t light_sleep(bool timed_wake, uint64_t *gpio_wake, bool *touch_p
             last_wake_cause = esp_sleep_get_wakeup_cause();
             if (last_wake_cause == ESP_SLEEP_WAKEUP_GPIO) {
                 *gpio_wake = esp_sleep_get_gpio_wakeup_status();
+#ifndef GUITION_NO_C6
                 if (!*gpio_wake && gpio_get_level(C6_WAKE_PIN)) {
                     *gpio_wake = UINT64_C(1) << C6_WAKE_PIN;
                 }
+#endif
                 if (!*gpio_wake && touch_enabled && gpio_get_level(TOUCH_WAKE_PIN) == touch_high) {
                     *gpio_wake = UINT64_C(1) << TOUCH_WAKE_PIN;
                 }
@@ -218,28 +253,80 @@ static esp_err_t light_sleep(bool timed_wake, uint64_t *gpio_wake, bool *touch_p
                  last_wake_cause, (unsigned long long)*gpio_wake, *touch_polled,
                  (esp_timer_get_time() - start) / 1000);
     }
+#ifndef GUITION_NO_C6
     if (reset_held) {
         gpio_hold_dis(C6_RESET_PIN);
     }
+    gpio_wakeup_disable(C6_WAKE_PIN);
+#endif
     if (touch_enabled) {
         gpio_wakeup_disable(TOUCH_WAKE_PIN);
     }
-    gpio_wakeup_disable(C6_WAKE_PIN);
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
     return err;
 }
 
+static esp_err_t wait_with_usb(uint64_t *gpio_wake, bool *touch_polled)
+{
+    enum { POLL_MS = 25, DISCONNECT_SAMPLES = 20 };
+#ifndef GUITION_NO_C6
+    ESP_RETURN_ON_ERROR(configure_wake_pin(C6_WAKE_PIN, true), TAG, "C6 wake line");
+#else
+    (void)gpio_wake;
+#endif
+    ESP_LOGI(TAG, "Display locked; keeping P4 USB active");
+    esp_err_t result = ESP_OK;
+    unsigned disconnected = 0;
+    while (disconnected < DISCONNECT_SAMPLES) {
+        disconnected = usb_serial_jtag_is_connected() ? 0 : disconnected + 1;
+        p4_touch_sample_t point;
+        const esp_err_t read = p4_touch_read(&point);
+        if (read == ESP_OK && point.pressed) {
+            *touch_polled = true;
+            break;
+        }
+#ifndef GUITION_NO_C6
+        if (gpio_get_level(C6_WAKE_PIN)) {
+            *gpio_wake = UINT64_C(1) << C6_WAKE_PIN;
+            break;
+        }
+#endif
+        if (read != ESP_OK && read != ESP_ERR_NOT_FINISHED) {
+            result = read;
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+    }
+#ifndef GUITION_NO_C6
+    gpio_wakeup_disable(C6_WAKE_PIN);
+#endif
+    return result;
+}
+
 static esp_err_t displayed_sleep(bool timed_wake, uint64_t *gpio_wake, bool *touch_polled)
 {
+    const bool blanked_for_usb = !timed_wake && usb_serial_jtag_is_connected();
+    if (blanked_for_usb) {
+        ESP_RETURN_ON_ERROR(panel_display_blank(true), TAG, "Blank LCD for USB standby");
+        const esp_err_t waited = wait_with_usb(gpio_wake, touch_polled);
+        if (waited != ESP_OK || *touch_polled || *gpio_wake) {
+            ESP_RETURN_ON_ERROR(panel_display_blank(false), TAG, "Restore backlight");
+            return waited;
+        }
+    }
     const esp_err_t suspended = panel_display_suspend();
     esp_err_t slept = suspended == ESP_OK ? light_sleep(timed_wake, gpio_wake, touch_polled) : suspended;
-    if (slept == ESP_OK && !timed_wake && !*touch_polled && last_wake_cause == ESP_SLEEP_WAKEUP_TIMER) {
+    if (slept == ESP_OK && !timed_wake && !*touch_polled && !usb_serial_jtag_is_connected() &&
+        last_wake_cause == ESP_SLEEP_WAKEUP_TIMER) {
         slept = deep_after_lock();
     }
     ESP_RETURN_ON_ERROR(panel_display_resume(), TAG, "Resume LCD");
     p4_launcher_redraw();
     ESP_RETURN_ON_ERROR(panel_display_idle(), TAG, "Redraw after wake");
+    if (blanked_for_usb && suspended != ESP_OK) {
+        ESP_RETURN_ON_ERROR(panel_display_blank(false), TAG, "Restore backlight");
+    }
     return slept;
 }
 
@@ -258,7 +345,9 @@ void p4_standby_service(void)
     const esp_err_t err = displayed_sleep(false, &gpio, &touch_polled);
     p4_standby_note_activity();
     atomic_store(&status, err != ESP_OK ? "Standby unavailable" :
+#ifndef GUITION_NO_C6
                          gpio & (UINT64_C(1) << C6_WAKE_PIN) ? "Woke from C6" :
+#endif
                          gpio & (UINT64_C(1) << TOUCH_WAKE_PIN) ? "Woke by touch IRQ" :
                          touch_polled ? "Woke by touch" :
                          last_wake_cause == ESP_SLEEP_WAKEUP_TIMER ? "Woke by timer" :

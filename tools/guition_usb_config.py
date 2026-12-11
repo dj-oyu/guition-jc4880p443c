@@ -1,11 +1,13 @@
-"""Set the stream URL on P4 or send a one-time Tailscale key to C6."""
+"""Set up a P4 camera URL interactively or send configuration over USB."""
 
 import argparse
 from getpass import getpass
 import re
 import time
+from urllib.parse import urlsplit
 
 import serial
+from serial.tools import list_ports
 
 
 AUTH_PROGRESS = {
@@ -21,18 +23,121 @@ AUTH_PROGRESS = {
 }
 
 
+def open_serial(port):
+    connection = serial.Serial(baudrate=115200, timeout=0.5, write_timeout=3)
+    connection.dtr = False
+    connection.rts = False
+    connection.port = port
+    connection.open()
+    return connection
+
+
+def choose_p4_port():
+    ports = sorted(list_ports.comports(), key=lambda port: (
+        (port.vid, port.pid) != (0x303A, 0x1001), port.device
+    ))
+    if not ports:
+        raise SystemExit("No serial ports found. Connect the P4 USB port and try again.")
+
+    print("1. Select the USB serial port connected to the P4.")
+    for index, port in enumerate(ports, 1):
+        hint = " (Espressif USB Serial/JTAG)" if (port.vid, port.pid) == (0x303A, 0x1001) else ""
+        print(f"   {index}. {port.device} - {port.description}{hint}")
+
+    while True:
+        selected = input("Port number, or Q to quit: ").strip()
+        if selected.lower() == "q":
+            return None
+        if selected.isascii() and selected.isdecimal() and len(selected) <= len(str(len(ports))):
+            index = int(selected)
+            if 1 <= index <= len(ports):
+                return ports[index - 1].device
+        print("Choose one of the listed port numbers.")
+
+
+def wait_for_message(connection, marker, seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if marker in connection.readline():
+            return True
+    return False
+
+
+def wait_for_setup(connection):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        connection.write(b"GUITION_USB_PROBE\n")
+        connection.flush()
+        if wait_for_message(connection, b"GUITION USB RX OK", 2):
+            return True
+    return False
+
+
+def valid_mjpeg_url(value):
+    if not re.fullmatch(r"https?://[!-~]+", value) or len(value) > 383:
+        return False
+    try:
+        url = urlsplit(value)
+        port = url.port
+    except ValueError:
+        return False
+    return bool(url.hostname) and port != 0
+
+
+def camera_wizard(port):
+    print("GUITION camera setup")
+    port = port or choose_p4_port()
+    if port is None:
+        return
+    print(f"2. Open Camera on the GUITION. It should be waiting for a stream URL on {port}.")
+    try:
+        with open_serial(port) as connection:
+            if not wait_for_setup(connection):
+                raise SystemExit(
+                    "The P4 did not enter URL setup. Check the port and open Camera again. "
+                    "A P4 with a saved URL does not open USB setup."
+                )
+            print("3. Enter the HTTP or HTTPS address of the MJPEG stream.")
+            while True:
+                value = getpass("MJPEG URL (input hidden, Enter to cancel): ").strip()
+                if not value:
+                    return
+                if valid_mjpeg_url(value):
+                    break
+                print("Enter an HTTP or HTTPS URL with a host and at most 383 ASCII characters.")
+
+            # The firmware's setup window can expire while the user types.
+            if not wait_for_setup(connection):
+                raise SystemExit("The P4 setup window closed. Reopen Camera and try again.")
+            connection.write((value + "\n").encode("ascii"))
+            connection.flush()
+            if not wait_for_message(connection, b"GUITION USB INPUT RECEIVED", 5):
+                raise SystemExit("The P4 did not confirm receiving the URL. Check its screen.")
+            print("P4 confirmed receiving the URL.")
+            if wait_for_message(connection, b"First frame displayed", 15):
+                print("The first camera frame is on screen.")
+            else:
+                print("Check the GUITION screen to confirm playback.")
+    except serial.SerialException as error:
+        raise SystemExit(f"Could not communicate with the P4 on {port}: {error}") from error
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", required=True, help="USB serial port for the selected chip")
-    mode = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument("--port", help="USB serial port (select interactively when omitted)")
+    mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--auth", action="store_true", help="Prompt for a one-time Tailscale auth key")
     mode.add_argument("--url", help="HTTP or HTTPS MJPEG URL")
     args = parser.parse_args()
-    with serial.Serial(baudrate=115200, timeout=0.5, write_timeout=3) as connection:
-        connection.dtr = False
-        connection.rts = False
-        connection.port = args.port
-        connection.open()
+    if not args.auth and args.url is None:
+        try:
+            camera_wizard(args.port)
+        except (KeyboardInterrupt, EOFError):
+            print("\nSetup cancelled.")
+        return
+    if args.port is None:
+        parser.error("--auth and --url require --port")
+    with open_serial(args.port) as connection:
         if args.auth:
             connection.write(b"GUITION_USB_PROBE\n")
             connection.flush()

@@ -56,6 +56,8 @@ matched_lan_relay = "--matched-lan-relay" in sys.argv[1:]
 poly1305_aligned = "--poly1305-aligned" in sys.argv[1:]
 lwip_chacha_tune = "--lwip-chacha-tune" in sys.argv[1:]
 socket_offload = "--socket-offload" in sys.argv[1:]
+tailnet_accept_probe = "--tailnet-accept-probe" in sys.argv[1:]
+tailnet_accept_ota_trial = "--tailnet-accept-ota-trial" in sys.argv[1:]
 lp_poly_key = "--lp-poly-key" in sys.argv[1:]
 lp_copy = "--lp-copy" in sys.argv[1:]
 lp_x25519 = "--lp-x25519" in sys.argv[1:]
@@ -82,6 +84,10 @@ if lan_fixture and not (tls and vpn_profile and not tokyo):
     raise SystemExit("--lan-fixture requires the local TLS benchmark")
 if socket_offload and not (tls and not tokyo and direct_sdio_tx):
     raise SystemExit("--socket-offload requires TLS and direct SDIO transmission")
+if tailnet_accept_probe and not socket_offload:
+    raise SystemExit("--tailnet-accept-probe requires --socket-offload")
+if tailnet_accept_ota_trial and not tailnet_accept_probe:
+    raise SystemExit("--tailnet-accept-ota-trial requires --tailnet-accept-probe")
 if wifi_config_arg:
     wifi = json.loads(Path(wifi_config_arg).read_text(encoding="utf-8-sig"))
     for field, minimum, maximum in (("ssid", 1, 32), ("password", 0, 63)):
@@ -504,6 +510,18 @@ CONFIG_ML_FILTER_MAX_ENTRIES=64
              " ".join(f'"{(source / name).as_posix()}"' for name in sources) + ")\n"
              "target_include_directories(${COMPONENT_LIB} PRIVATE " +
              " ".join(f'"{(source / name).as_posix()}"' for name in includes) + ")")
+        if tailnet_accept_probe:
+            cmake = main / "CMakeLists.txt"
+            anchor = "register_component()"
+            experiment = source / "experiments/c6_tailnet_accept_probe.c"
+            edit(cmake, anchor, anchor + "\n"
+                 f'target_sources(${{COMPONENT_LIB}} PRIVATE "{experiment.as_posix()}")\n'
+                 "target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_TAILNET_ACCEPT_PROBE)\n")
+            label += "-tailnet-accept-probe"
+            if tailnet_accept_ota_trial:
+                edit(cmake, anchor, anchor + "\n"
+                     "target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_TAILNET_ACCEPT_OTA_TRIAL)\n")
+                label += "-ota-trial"
         if lp_poly_key:
             from lp_poly_build import instrument as instrument_lp_poly
             instrument_lp_poly(host, local_ml, source, here, edit)

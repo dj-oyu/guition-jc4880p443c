@@ -30,6 +30,7 @@ void panel_ui_update(panel_ui_update_fn draw);
 void panel_video_enable(bool enabled);
 void panel_set_brightness(unsigned percent);
 esp_err_t panel_display_idle(void);
+esp_err_t panel_display_blank(bool blank);
 esp_err_t panel_display_suspend(void);
 esp_err_t panel_display_resume(void);
 uint32_t panel_video_frames_presented(void);

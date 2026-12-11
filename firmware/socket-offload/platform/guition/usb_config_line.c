@@ -25,7 +25,8 @@ static void reply(const char *message)
 #endif
 }
 
-esp_err_t usb_config_line_poll(const char *prompt, char *line, size_t capacity, unsigned timeout_ms, usb_config_poll_fn poll)
+static esp_err_t read_line(const char *prompt, char *line, size_t capacity, unsigned timeout_ms,
+                           usb_config_poll_fn poll, bool pc_setup)
 {
 #if CONFIG_IDF_TARGET_ESP32C6
     /* The board's CH340 connects the PC to the primary UART0 console. */
@@ -60,8 +61,9 @@ esp_err_t usb_config_line_poll(const char *prompt, char *line, size_t capacity, 
 #endif
         if (ch == '\n') {
             line[used] = '\0';
-            if (!strcmp(line, "GUITION_USB_PROBE")) {
-                reply("GUITION USB RX OK\r\n");
+            const char *probe = pc_setup ? "GUITION_PC_SETUP_V1" : "GUITION_USB_PROBE";
+            if (!strcmp(line, probe)) {
+                reply(pc_setup ? "GUITION PC SETUP V1 READY\r\n" : "GUITION USB RX OK\r\n");
                 used = 0;
                 continue;
             }
@@ -88,6 +90,17 @@ esp_err_t usb_config_line_poll(const char *prompt, char *line, size_t capacity, 
         line[0] = '\0';
     }
     return err;
+}
+
+esp_err_t usb_config_line_poll(const char *prompt, char *line, size_t capacity, unsigned timeout_ms,
+                               usb_config_poll_fn poll)
+{
+    return read_line(prompt, line, capacity, timeout_ms, poll, false);
+}
+
+esp_err_t usb_config_pc_setup(char *line, size_t capacity, unsigned timeout_ms)
+{
+    return read_line("Waiting for the PC setup wizard", line, capacity, timeout_ms, NULL, true);
 }
 
 esp_err_t usb_config_line(const char *prompt, char *line, size_t capacity, unsigned timeout_ms)
