@@ -301,6 +301,9 @@ static uint32_t relay_offset, relay_packets;""")
             if no_c6:
                 edit(bench / "optimize/p4-tick.sdkconfig", "CONFIG_ESP_HOSTED_ENABLED=y",
                      "# CONFIG_ESP_HOSTED_ENABLED is not set")
+                # GUITION's samples run the PSRAM at 200 MHz. The C6 build keeps the 80 MHz its SDIO path was tuned on.
+                edit(bench / "optimize/p4-tick.sdkconfig", "CONFIG_SPIRAM_SPEED_80M=y",
+                     "CONFIG_SPIRAM_SPEED_200M=y")
             else:
                 driver = bench / "p4-bulk/local/espressif__esp_hosted/host/drivers/transport/sdio/sdio_drv.c"
                 anchor = "void check_if_max_freq_used(uint8_t chip_type)"
