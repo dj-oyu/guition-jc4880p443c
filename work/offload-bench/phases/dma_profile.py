@@ -369,7 +369,7 @@ static uint32_t relay_offset, relay_packets;""")
                 source / "app/p4_agent_runtime.c", source / "app/p4_device_catalog.c",
                 source / "app/p4_agent_store.c",
                 source / "app/p4_agent_markup.c",
-                source / "app/p4_pc_setup.c", source / "app/p4_drawing.c",
+                source / "app/p4_pc_setup.c", source / "app/p4_drawing.c", source / "app/p4_signage.c", source / "app/p4_svg_draw.c",
                 source / "services/zero_wire_feed.c",
             )
             if not no_c6:
@@ -415,6 +415,11 @@ static uint32_t relay_offset, relay_packets;""")
                 current = cmake.read_text(encoding="utf-8")
                 edit(cmake, current, current + "\n"
                      "target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_NO_C6)\n")
+            if "--signage-bench" in sys.argv[2:]:
+                cmake = main / "CMakeLists.txt"
+                current = cmake.read_text(encoding="utf-8")
+                edit(cmake, current, current + "\n"
+                     "target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_SIGNAGE_BENCH)\n")
             if "--probe-sftp" in sys.argv[2:]:
                 cmake = main / "CMakeLists.txt"
                 current = cmake.read_text(encoding="utf-8")
@@ -481,7 +486,7 @@ if __name__ == "__main__":
              "--pending-observe", "--pending-drain", "--timeline", "--timeline-live", "--rx-pool-backpressure",
              "--hardware", "--clock20", "--exact-rx-length", "--cmd53-8k", "--sample-phase-sweep",
              "--sample-phase1", "--panel-mjpeg", "--socket-offload", "--socket-rx-profile", "--socket-uncached-desc", "--socket-rx-ab", "--socket-uncached-rx", "--socket-batched-rx-sync", "--frame-timing", "--standby-bench"}
-    flags.update(("--probe-sftp", "--no-c6"))
+    flags.update(("--probe-sftp", "--no-c6", "--signage-bench"))
     path_args = [arg for arg in sys.argv[2:] if arg.startswith("--socket-path-bench=")]
     ota_args = [arg for arg in sys.argv[2:] if arg.startswith("--c6-ota-trial-image=")]
     c6_ota_trial = None

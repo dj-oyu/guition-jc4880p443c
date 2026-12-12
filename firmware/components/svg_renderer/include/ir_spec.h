@@ -16,8 +16,10 @@ extern "C" {
  */
 
 #define IR_MAGIC            0x53564732u /* "SVG2" */
-/* v3: crc32 はヘッダ（crc32 欄を 0 とみなす）＋ペイロード全体を保護する */
-#define IR_PROTOCOL_VERSION 3u
+/* v4: IR_PKT_NODE_STYLE に opacity_u8 / visible / 継承マスクを追加 (20B) */
+/* v5: IR_OP_PATH_MORPH / IR_OP_PATH_DASH と IR_PKT_NODE_PATH を追加 (線の形と破線位相のアニメーション) */
+/* v6: IR_OP_SET_STROKE_GRAD / IR_OP_SET_STROKE_RADIAL_GRAD を追加 (線のグラデーション) */
+#define IR_PROTOCOL_VERSION 6u
 
 /* ハードウェアメモリ予算の境界定数 */
 #define IR_MAX_BUFFER_BYTES (64u * 1024u)
@@ -67,7 +69,8 @@ typedef enum {
     IR_PKT_SCENE_FULL   = 0x01, /* シーン全体のバイナリIR転送 (A/Bバッファ切替) */
     IR_PKT_NODE_XFORM   = 0x02, /* 特定ノードの動的アフィン変換行列のみ更新 */
     IR_PKT_NODE_STYLE   = 0x03, /* 特定ノードの色・線幅のみ更新 */
-    IR_PKT_FRAME_COMMIT = 0x04  /* 描画トリガー / バッファフリップ指示 */
+    IR_PKT_FRAME_COMMIT = 0x04, /* 描画トリガー / バッファフリップ指示 */
+    IR_PKT_NODE_PATH    = 0x05  /* 特定ノードのパス形状の混合係数・破線位相のみ更新 */
 } ir_packet_type_t;
 
 /* 描画オペコード (Interpreterによりすべて直線と三次ベジェへ正規化済み) */
@@ -77,11 +80,16 @@ typedef enum {
     IR_OP_END_NODE      = 0x11,
     IR_OP_PUSH_CLIP     = 0x12, /* clip_rule (uint8_t); 現在のパスをクリップ領域として積む */
     IR_OP_POP_CLIP      = 0x13, /* クリップスタックを 1 段ポップ */
+    IR_OP_PUSH_MASK     = 0x14, /* byte_len (uint16_t) + マスク用 IR 列 (輝度 -> アルファ) */
+    IR_OP_POP_MASK      = 0x15, /* マスクスタックを 1 段ポップ */
     IR_OP_SET_FILL      = 0x20, /* RGBA8888 (uint32_t) + fill_rule (uint8_t) */
     IR_OP_SET_STROKE       = 0x21, /* RGBA8888 (uint32_t) + width (q16_16_t) */
     IR_OP_SET_STROKE_STYLE = 0x22, /* linecap (u8) + linejoin (u8) + miter_limit (q16_16_t) */
     IR_OP_SET_FILL_GRAD        = 0x23, /* flags (u8: bit0=fill_rule, bits1..2=spread), x0,y0,x1,y1 (q16_16_t x 4), stop_count (u8), [offset, rgba] x N */
     IR_OP_SET_FILL_RADIAL_GRAD = 0x24, /* flags (u8), cx,cy,fx,fy,ax,ay,bx,by (q16_16_t x 8), stop_count (u8), [offset, rgba] x N */
+    /* 線のグラデーション。中身は塗り用と同じ (flags の bit0 は使わない)。IR_OP_SET_STROKE の後に置き、次の IR_OP_SET_STROKE まで効く */
+    IR_OP_SET_STROKE_GRAD        = 0x25,
+    IR_OP_SET_STROKE_RADIAL_GRAD = 0x26,
     IR_OP_MOVE_TO       = 0x30, /* x, y (q16_16_t x 2) */
     IR_OP_LINE_TO       = 0x31, /* x, y (q16_16_t x 2) */
     IR_OP_CUBIC_TO      = 0x32, /* x1, y1, x2, y2, x, y (q16_16_t x 6) */
@@ -92,6 +100,9 @@ typedef enum {
     IR_OP_REL_QUAD_TO   = 0x37, /* dx1, dy1, dx, dy (int16_t Q10.6 x 4) */
     IR_OP_REL_CUBIC_TO  = 0x38, /* dx1, dy1, dx2, dy2, dx, dy (int16_t Q10.6 x 6) */
     IR_OP_REPLAY_PATH   = 0x39, /* start_off(u16), byte_len(u16), dx(q16), dy(q16) */
+    /* 次の IR_OP_DRAW_PATH / IR_OP_PUSH_CLIP までの 1 パスだけに効く修飾。ジオメトリ命令の直前に置く */
+    IR_OP_PATH_MORPH    = 0x3A, /* key_count(u8), shift(u8), pt_count(u16), [dx, dy (int16_t)] x pt_count x key_count */
+    IR_OP_PATH_DASH     = 0x3B, /* count(u8), offset(q16), len(q16) x count。長さはパス座標系 */
     IR_OP_DRAW_PATH     = 0x40  /* 現在のパスをFill/Strokeで確定描画 */
 } ir_opcode_t;
 
@@ -113,29 +124,59 @@ typedef struct __attribute__((packed)) {
 } ir_node_xform_payload_t;
 
 /* 動的ノードスタイル変更マスク */
-#define IR_STYLE_MASK_FILL         (1u << 0)
-#define IR_STYLE_MASK_STROKE       (1u << 1)
-#define IR_STYLE_MASK_STROKE_WIDTH (1u << 2)
+#define IR_STYLE_MASK_FILL           (1u << 0)
+#define IR_STYLE_MASK_STROKE         (1u << 1)
+#define IR_STYLE_MASK_STROKE_WIDTH   (1u << 2)
+#define IR_STYLE_MASK_OPACITY        (1u << 3) /* 乗算透明度 (opacity_u8: 0..255) */
+#define IR_STYLE_MASK_VISIBILITY     (1u << 4) /* 表示フラグ (visible: 0/1) */
+#define IR_STYLE_MASK_FILL_INHERIT   (1u << 5) /* <g> 継承塗り (自前 fill を持つ子には当てない) */
+#define IR_STYLE_MASK_STROKE_INHERIT (1u << 6) /* <g> 継承線 (自前 stroke を持つ子には当てない) */
+
+/* IR_OP_SET_FILL の fill_rule バイト上位ビット (bit 0 = nonzero/evenodd) */
+#define IR_FILL_FLAG_EXPLICIT        0x80u /* 子が自前の fill を明示指定した */
+#define IR_FILL_FLAG_STROKE_EXPLICIT 0x40u /* 子が自前の stroke を明示指定した */
 
 #define IR_MAX_GRAD_STOPS      8u
 #define IR_GRAD_SPREAD_PAD     0u
 #define IR_GRAD_SPREAD_REFLECT 1u
 #define IR_GRAD_SPREAD_REPEAT  2u
 
-/* 動的ノードスタイルパケットペイロード (16 bytes) */
+/* 動的ノードスタイルパケットペイロード (20 bytes) */
 typedef struct __attribute__((packed)) {
     uint16_t node_id;
     uint16_t mask;
     uint32_t fill_rgba;
     uint32_t stroke_rgba;
     q16_16_t stroke_width;
+    uint8_t  opacity_u8; /* 0..255 (255 = 1.0) */
+    uint8_t  visible;    /* 0 = hidden, 1 = visible */
+    uint16_t reserved;
 } ir_node_style_payload_t;
+
+/* 動的パス形状パケットペイロード (28 bytes)
+ * 直後のパスの i 番目の点 = 元の点 + Σ_j weight[j] * (delta[key[j]][i] << shift)
+ *   key は 1 始まり (IR_OP_PATH_MORPH の並び順)。key = 0 の項は無視する。
+ * 2 つの形の補間 (d / points) は重み (1-f, f)、x1 や rx のように形が線形に変わる属性は
+ * 「1 増やしたときの差」に変化量を掛けて足す。どちらも同じ式で表せる。 */
+#define IR_MORPH_MAX_TERMS          4u
+#define IR_MAX_DASH_ENTRIES         16u
+#define IR_PATH_FLAG_DASH_OFFSET    (1u << 0) /* dash_offset で IR_OP_PATH_DASH の offset を置き換える */
+
+typedef struct __attribute__((packed)) {
+    uint16_t node_id;
+    uint8_t  term_count;
+    uint8_t  flags;
+    uint8_t  key[IR_MORPH_MAX_TERMS];
+    q16_16_t weight[IR_MORPH_MAX_TERMS];
+    q16_16_t dash_offset;
+} ir_node_path_payload_t;
 
 /* バイナリレイアウト不変条件 (コンパイル時強制) */
 IR_STATIC_ASSERT(sizeof(ir_matrix2d_t) == 24, matrix2d_size_24);
 IR_STATIC_ASSERT(sizeof(ir_packet_header_t) == 16, packet_header_size_16);
 IR_STATIC_ASSERT(sizeof(ir_node_xform_payload_t) == 28, node_xform_payload_size_28);
-IR_STATIC_ASSERT(sizeof(ir_node_style_payload_t) == 16, node_style_payload_size_16);
+IR_STATIC_ASSERT(sizeof(ir_node_style_payload_t) == 20, node_style_payload_size_20);
+IR_STATIC_ASSERT(sizeof(ir_node_path_payload_t) == 28, node_path_payload_size_28);
 
 #ifdef __cplusplus
 }
