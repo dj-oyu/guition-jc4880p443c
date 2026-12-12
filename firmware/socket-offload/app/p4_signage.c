@@ -39,6 +39,59 @@ static signage_t *signage;
 static uint32_t page;
 static int64_t page_at; /* 0: not drawn yet */
 
+#ifdef GUITION_SIGNAGE_BENCH
+#include "esp_cpu.h"
+
+/* The vector code against the C code of the library, and what each costs. */
+static void check_mix(void)
+{
+    enum { BLOCKS = 64, PIXELS = BLOCKS * 8 };
+    static uint16_t __attribute__((aligned(16))) a[PIXELS], b[PIXELS], from[PIXELS];
+    static svg_mix_t colors[BLOCKS + 1];
+    static const uint16_t *ends[BLOCKS + 1];
+    uint32_t seed = 1, bad[3] = {0}, cycles[3][2] = {0};
+    enum { ROUNDS = 400 };
+    for (int round = 0; round < ROUNDS; ++round) {
+        for (int i = 0; i < PIXELS; ++i) {
+            seed = seed * 1103515245u + 12345u;
+            from[i] = seed >> 16;
+        }
+        for (int i = 0; i <= BLOCKS; ++i) {
+            seed = seed * 1103515245u + 12345u;
+            const uint32_t w = (seed >> 24) & 1 ? (seed >> 8) % 129 : ((seed >> 25) & 1 ? 128 : 0);
+            colors[i][0] = 128 - w;
+            colors[i][1] = ((seed >> 3) % 32) * w * 16;
+            colors[i][2] = ((seed >> 11) % 64) * w / 4;
+            colors[i][3] = ((seed >> 17) % 32) * w;
+            ends[i] = colors[i];
+        }
+        svg_mix_flat_t flat;
+        svg_pie_mix_flat_set(&flat, colors[0], round, round & 1);
+        for (int kind = 0; kind < 3; ++kind) {
+            memcpy(a, from, sizeof(a));
+            memcpy(b, from, sizeof(b));
+            uint32_t t = esp_cpu_get_cycle_count();
+            kind == 2 ? svg_pie_mix_flat(a, 0, PIXELS, &flat) : svg_pie_mix_line(a, BLOCKS, ends, round, kind);
+            cycles[kind][0] += esp_cpu_get_cycle_count() - t;
+            t = esp_cpu_get_cycle_count();
+            kind == 2 ? svg_pie_mix_flat_c(b, BLOCKS, &flat) : svg_pie_mix_line_c(b, BLOCKS, ends, round, kind);
+            cycles[kind][1] += esp_cpu_get_cycle_count() - t;
+            for (int i = 0; i < PIXELS; ++i) {
+                if (a[i] != b[i] && !bad[kind]++) {
+                    ESP_LOGE(tag, "MIX kind %d round %d at %d: %04x, C %04x", kind, round, i, a[i], b[i]);
+                }
+            }
+        }
+    }
+    for (int kind = 0; kind < 3; ++kind) {
+        ESP_LOGW(tag, "MIX kind %d: %u wrong, %u.%02u cycles per pixel, C %u", kind, (unsigned)bad[kind],
+                 (unsigned)(cycles[kind][0] / (ROUNDS * PIXELS)),
+                 (unsigned)(cycles[kind][0] / (ROUNDS * PIXELS / 100) % 100),
+                 (unsigned)(cycles[kind][1] / (ROUNDS * PIXELS)));
+    }
+}
+#endif
+
 static const page_t *pages(void)
 {
     return (const page_t *)(head + 1);
@@ -49,6 +102,9 @@ static bool map(void)
     if (head) {
         return true;
     }
+#ifdef GUITION_SIGNAGE_BENCH
+    check_mix();
+#endif
     const esp_partition_t *const partition =
         esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
     esp_partition_mmap_handle_t handle;
