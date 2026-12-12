@@ -24,6 +24,7 @@
  * "svglink <id> <width> <height>", where id is the CRC32 of the scene on screen
  * (0 for none) and the size is that of the screen in pixels. The sender repeats
  * the scene if the id differs.
+ * "svgtap <x> <y>" tells where a finger tapped; the sender turns pages with it.
  * {"shot":<offset>} asks for the picture on screen, as the base64 text of a JPEG.
  * Offset 0 takes a new one. The answer is "svgshot <offset> <length> <crc32> <text>",
  * where length and crc32 are of the whole text (length 0: no picture), and the
@@ -58,6 +59,7 @@ static _Atomic bool opened, dirty, queued, shot_wanted; /* shot belongs to the p
 static size_t shot_length;
 static uint32_t shot_crc;
 static _Atomic unsigned frames, render_us;
+static _Atomic int tapped = -1; /* y * width + x, or -1 */
 
 static void take_lock(void *arg)
 {
@@ -265,6 +267,12 @@ static void receive(void *context)
                 link_at = now + LINK_US;
                 told = shown;
             }
+            const int tap = atomic_exchange(&tapped, -1);
+            if (tap >= 0) {
+                char reply[32];
+                const int size = snprintf(reply, sizeof(reply), "\nsvgtap %d %d\n", tap % P4_UI_WIDTH, tap / P4_UI_WIDTH);
+                usb_serial_jtag_write_bytes(reply, size, pdMS_TO_TICKS(READ_MS));
+            }
             if (now >= report_at) {
                 const unsigned count_frames = atomic_exchange(&frames, 0), spent = atomic_exchange(&render_us, 0);
                 if (count_frames) {
@@ -317,11 +325,18 @@ void p4_drawing_close(void)
 bool p4_drawing_touch(int x, int y, bool pressed)
 {
     static bool down, hit;
+    static int at;
     bool leave = false;
     if (pressed) {
+        if (!down) {
+            at = y * P4_UI_WIDTH + x;
+        }
         hit = (!down || hit) && mu_has_point(&back, x, y);
     } else {
         leave = down && hit;
+        if (down && !mu_has_point(&back, at % P4_UI_WIDTH, at / P4_UI_WIDTH)) {
+            atomic_store(&tapped, at);
+        }
     }
     down = pressed;
     return leave;
