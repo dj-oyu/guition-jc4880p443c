@@ -1,6 +1,7 @@
 #include "p4_signage.h"
 
 #include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
@@ -96,6 +97,30 @@ static const page_t *pages(void)
 {
     return (const page_t *)(head + 1);
 }
+
+#ifdef GUITION_SIGNAGE_BENCH
+enum { BENCH_FIRST_MS = 1500 }; /* the moment of each page's first frame */
+
+/* Sums of the colors of each 40x40 tile, to compare with the same page drawn on a PC. */
+static void print_tiles(const uint16_t *pixels)
+{
+    enum { TILE = 40 };
+    printf("TILES %u", (unsigned)page);
+    for (unsigned ty = 0; ty < P4_UI_HEIGHT; ty += TILE) {
+        for (unsigned tx = 0; tx < P4_UI_WIDTH; tx += TILE) {
+            unsigned sum = 0;
+            for (unsigned y = ty; y < ty + TILE; ++y) {
+                for (unsigned x = tx; x < tx + TILE; ++x) {
+                    const unsigned c = pixels[y * P4_UI_WIDTH + x];
+                    sum += (c >> 11) + (c >> 6 & 31) + (c & 31);
+                }
+            }
+            printf(" %x", sum);
+        }
+    }
+    printf("\n");
+}
+#endif
 
 static bool map(void)
 {
@@ -218,9 +243,13 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
         fresh = true;
         ESP_LOGI(tag, "Page %" PRIu32 ", piece %" PRIu32, page, pages()[page].piece);
     }
+    float at = (float)(now - page_at) / 1000;
+#ifdef GUITION_SIGNAGE_BENCH
+    at = page_at == now ? BENCH_FIRST_MS : at;
+#endif
     if (signage->timeline.track_count) {
         uint8_t packet[64];
-        svg_anim_step(&signage->timeline, (float)(now - page_at) / 1000, page_at == now, true, packet, sizeof(packet),
+        svg_anim_step(&signage->timeline, at, page_at == now, true, packet, sizeof(packet),
                       apply, NULL);
     }
     if (fresh) {
@@ -235,6 +264,7 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
         bench_area += changed->w * changed->h;
     } else {
         bench_first = spent;
+        print_tiles(pixels);
     }
 #endif
     return drawn;
