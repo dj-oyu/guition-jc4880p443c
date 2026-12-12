@@ -15,7 +15,7 @@
 enum {
     RECTS = 8,
     PIECES = 32,
-    SHARE = 10,          /* pieces for the whole area, when large enough */
+    SHARE = 16,          /* pieces for the whole area, when large enough */
     PIECE_AREA = 5000,   /* pixels; below this, cutting costs more than it saves */
     ROWS = 16,
     HELP_PRIORITY = 3,   /* below the receiver (4): the panel task (5) keeps the other core busy */
