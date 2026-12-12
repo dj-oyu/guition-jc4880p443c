@@ -18,6 +18,8 @@
 #include "mbedtls/base64.h"
 #include "p4_launcher.h"
 #include "p4_panel.h"
+#include "p4_signage.h"
+#include "p4_svg_draw.h"
 #include "renderer.h"
 
 /* One packet per line, {"svg":"<base64>"}. Once a second the P4 answers
@@ -26,18 +28,27 @@
  * the scene if the id differs.
  * "svgtap <x> <y>" tells where a finger tapped; the sender turns pages with it.
  * {"shot":<offset>} asks for the picture on screen, as the base64 text of a JPEG.
- * Offset 0 takes a new one. The answer is "svgshot <offset> <length> <crc32> <text>",
+ * Offset 0 takes a new one. {"shot":0,"at":[<ms>,<ms>,<ms>,<ms>]} makes one picture
+ * of four moments, at those times after the scene appeared: each at half size, from
+ * the top left. The answer is "svgshot <offset> <length> <crc32> <text>",
  * where length and crc32 are of the whole text (length 0: no picture), and the
- * sender asks again from where that part ends. */
+ * sender asks again from where that part ends.
+ * After IDLE_US without a new scene or a touch, the pictures of p4_signage.c play
+ * until either comes. */
 enum {
     PACKET_SIZE = IR_MAX_BUFFER_BYTES + sizeof(ir_packet_header_t),
     LINE_SIZE = (PACKET_SIZE + 2) / 3 * 4 + 32,
-    RX_SIZE = 8192,
+    RX_SIZE = 16384, /* a fifth of a second of a busy scene */
     SHOT_SIZE = 64 * 1024, /* base64 with its NUL */
     SHOT_PART = 440,       /* StackChan reads lines of up to 511 bytes */
     READ_MS = 20,
     LINK_US = 1000000,
     REPORT_US = 5000000,
+#ifdef GUITION_SIGNAGE_BENCH
+    IDLE_US = 1000000, /* dma_profile.py --signage-bench: play each page for a few seconds and log its speed */
+#else
+    IDLE_US = 120000000,
+#endif
 };
 
 typedef struct {
@@ -46,6 +57,7 @@ typedef struct {
     uint8_t packet[PACKET_SIZE];
     char line[LINE_SIZE];
     char shot[SHOT_SIZE];
+    uint16_t *sheet; /* four moments, allocated when first asked for */
 } drawing_t;
 
 static const char *const tag = "drawing";
@@ -55,10 +67,17 @@ static SemaphoreHandle_t lock;
 static TaskHandle_t receiver;
 static mu_font_t font;
 static const char *notice;
+static bool repaint;            /* panel task */
 static _Atomic bool opened, dirty, queued, shot_wanted; /* shot belongs to the panel task while wanted */
 static size_t shot_length;
+static unsigned moments[4], moment, moment_count; /* ms; like shot */
+static unsigned rejected;       /* receiver task */
+static bool fresh_scene;        /* receiver task: a scene came, even if the same as before */
+static int64_t shown_at;        /* receiver task, and the panel task while shot_wanted */
 static uint32_t shot_crc;
 static _Atomic unsigned frames, render_us;
+static _Atomic bool playing;    /* p4_signage.c draws */
+static _Atomic bool wake;       /* a touch, or a new scene */
 static _Atomic int tapped = -1; /* y * width + x, or -1 */
 
 static void take_lock(void *arg)
@@ -78,10 +97,23 @@ static svg_rect_t draw_changes(uint16_t *pixels)
     mu_dc_t dc = { .buf = pixels, .buf_area = area, .clip = area };
     svg_rect_t changed = { 0, 0, P4_UI_WIDTH, P4_UI_HEIGHT };
     const int64_t start = esp_timer_get_time();
+    static bool played; /* the pictures in pixels are from p4_signage.c */
+    const bool play = atomic_load(&playing), fresh = play != played;
     bool drawn = false;
+    played = play;
+    if (play && p4_signage_draw(pixels, fresh || repaint, &changed)) {
+        repaint = false;
+        atomic_fetch_add(&render_us, (unsigned)(esp_timer_get_time() - start));
+        atomic_fetch_add(&frames, 1);
+        return changed; /* without the button: a touch brings it back */
+    }
+    if (drawing && (fresh || repaint)) {
+        svg_renderer_invalidate(&drawing->renderer); /* something else was in pixels */
+    }
+    repaint = false;
     if (drawing) {
         drawing->renderer.framebuffer = pixels;
-        drawn = svg_renderer_render_changes(&drawing->renderer, 0, &changed);
+        drawn = p4_svg_draw_changes(&drawing->renderer, &changed);
     }
     if (drawn) {
         atomic_fetch_add(&render_us, (unsigned)(esp_timer_get_time() - start));
@@ -101,9 +133,7 @@ static svg_rect_t draw_changes(uint16_t *pixels)
 
 void p4_drawing_draw(uint16_t *pixels)
 {
-    if (drawing) {
-        drawing->renderer.has_last_frame = false; /* another screen was in pixels */
-    }
+    repaint = true; /* another screen was in pixels */
     draw_changes(pixels);
 }
 
@@ -136,6 +166,43 @@ static void take_shot(const uint16_t *pixels)
     ESP_LOGI(tag, "shot jpeg=%" PRIu32 " bytes, %lld ms", size, (esp_timer_get_time() - start) / 1000);
 }
 
+/* Averages 2x2 pixels into a quarter of the sheet. */
+static void add_moment(const uint16_t *pixels, unsigned index)
+{
+    enum { W = P4_UI_WIDTH, H = P4_UI_HEIGHT };
+    uint16_t *out = drawing->sheet + (index >> 1) * (H / 2) * W + (index & 1) * (W / 2);
+    for (unsigned y = 0; y < H / 2; ++y, out += W) {
+        const uint16_t *in = pixels + y * 2 * W;
+        for (unsigned x = 0; x < W / 2; ++x, in += 2) {
+            const uint16_t from[4] = { in[0], in[1], in[W], in[W + 1] };
+            uint32_t sum = 2u << 21 | 2u << 11 | 2u; /* green, red and blue, two bits apart */
+            for (unsigned i = 0; i < 4; ++i) {
+                sum += (from[i] | (uint32_t)from[i] << 16) & 0x07e0f81f;
+            }
+            sum = sum >> 2 & 0x07e0f81f;
+            out[x] = (uint16_t)(sum | sum >> 16);
+        }
+    }
+}
+
+/* Returns true when the picture is complete. */
+static bool shoot(const uint16_t *pixels)
+{
+    if (!moment_count) {
+        take_shot(pixels);
+        return true;
+    }
+    if (esp_timer_get_time() - shown_at < (int64_t)moments[moment] * 1000) {
+        return false;
+    }
+    add_moment(pixels, moment);
+    if (++moment < moment_count) {
+        return false;
+    }
+    take_shot(drawing->sheet);
+    return true;
+}
+
 static bool update(uint16_t *pixels, panel_ui_rect_t *changed)
 {
     atomic_store(&queued, false);
@@ -145,8 +212,7 @@ static bool update(uint16_t *pixels, panel_ui_rect_t *changed)
     atomic_store(&dirty, false);
     const bool shot = atomic_load(&shot_wanted); /* before drawing, so that it has all that came before the request */
     const svg_rect_t area = draw_changes(pixels);
-    if (shot) {
-        take_shot(pixels);
+    if (shot && shoot(pixels)) {
         atomic_store(&shot_wanted, false);
     }
     *changed = (panel_ui_rect_t){ area.x, area.y, area.w, area.h };
@@ -166,14 +232,26 @@ static void send_shot(size_t offset)
 /* Returns true when the sender waits for a new picture. */
 static bool shot_line(size_t used)
 {
-    unsigned offset;
+    unsigned offset, at[4];
     drawing->line[used < LINE_SIZE ? used : LINE_SIZE - 1] = '\0';
-    if (sscanf(drawing->line, "{\"shot\":%u}", &offset) != 1 || atomic_load(&shot_wanted)) {
+    const int fields = sscanf(drawing->line, "{\"shot\":%u,\"at\":[%u,%u,%u,%u]}", &offset, at, at + 1, at + 2, at + 3);
+    if (fields < 1 || atomic_load(&shot_wanted)) {
         return false;
     }
     if (offset) {
         send_shot(offset);
         return false;
+    }
+    moment = 0;
+    moment_count = 0;
+    if (fields == 5) {
+        if (!drawing->sheet) {
+            drawing->sheet = heap_caps_aligned_calloc(64, P4_UI_WIDTH * P4_UI_HEIGHT, sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+        }
+        if (drawing->sheet) {
+            memcpy(moments, at, sizeof(moments));
+            moment_count = 4;
+        }
     }
     atomic_store(&shot_wanted, true);
     atomic_store(&dirty, true);
@@ -193,15 +271,25 @@ static void apply_line(size_t used, uint32_t *next, uint32_t *shown)
     if (mbedtls_base64_decode(drawing->packet, PACKET_SIZE, &size, (const unsigned char *)drawing->line + skip,
                               end - drawing->line - 1 - skip) ||
         !svg_renderer_apply_packet(&drawing->renderer, drawing->packet, size)) {
-        ESP_LOGW(tag, "svg packet rejected");
+        if (!rejected++ && size >= sizeof(header)) { /* one line per report: the log shares the port with the packets */
+            memcpy(&header, drawing->packet, sizeof(header));
+            ESP_LOGW(tag, "svg packet rejected: %u bytes, protocol %u, type %u, payload %u", (unsigned)size, header.version,
+                     header.pkt_type, (unsigned)header.payload_len);
+        }
         return;
     }
     memcpy(&header, drawing->packet, sizeof(header));
     if (header.pkt_type == IR_PKT_SCENE_FULL) {
         *next = header.crc32;
+        fresh_scene = true;
         return; /* shown after its commit */
     }
     if (header.pkt_type == IR_PKT_FRAME_COMMIT) {
+        if (fresh_scene) {
+            fresh_scene = false;
+            shown_at = esp_timer_get_time();
+            atomic_store(&wake, true);
+        }
         *shown = *next;
     }
     atomic_store(&dirty, true);
@@ -234,7 +322,8 @@ static void receive(void *context)
         }
         size_t used = 0;
         bool skipping = false, shot_waiting = false;
-        int64_t link_at = 0, report_at = esp_timer_get_time() + REPORT_US;
+        atomic_store(&playing, false);
+        int64_t link_at = 0, report_at = esp_timer_get_time() + REPORT_US, active_at = esp_timer_get_time();
         while (atomic_load(&opened)) {
             const int count = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(READ_MS));
             for (int i = 0; i < count; ++i) {
@@ -251,14 +340,26 @@ static void receive(void *context)
                     drawing->line[used++] = (char)chunk[i];
                 }
             }
-            if (atomic_load(&dirty) && !atomic_exchange(&queued, true)) {
+            const int64_t now = esp_timer_get_time();
+            if (atomic_exchange(&wake, false)) {
+                active_at = now;
+                if (atomic_exchange(&playing, false)) {
+                    atomic_store(&dirty, true);
+                }
+            } else if (!atomic_load(&playing) && now - active_at >= IDLE_US) {
+                active_at = now; /* without pictures, try again later */
+                atomic_store(&playing, p4_signage_start());
+            }
+            if ((atomic_load(&dirty) || atomic_load(&playing)) && !atomic_exchange(&queued, true)) {
                 panel_ui_update(update);
+            }
+            if (atomic_load(&shot_wanted)) {
+                atomic_store(&dirty, true); /* the next moment may be due although nothing moved */
             }
             if (shot_waiting && !atomic_load(&shot_wanted)) {
                 shot_waiting = false;
                 send_shot(0);
             }
-            const int64_t now = esp_timer_get_time();
             if (now >= link_at || shown != told) {
                 char reply[48];
                 const int size = snprintf(reply, sizeof(reply), "\nsvglink %" PRIu32 " %d %d\n", shown,
@@ -277,6 +378,10 @@ static void receive(void *context)
                 const unsigned count_frames = atomic_exchange(&frames, 0), spent = atomic_exchange(&render_us, 0);
                 if (count_frames) {
                     ESP_LOGI(tag, "svg frames=%u in 5 s, render=%u us each", count_frames, spent / count_frames);
+                }
+                if (rejected) {
+                    ESP_LOGW(tag, "%u packets rejected in 5 s", rejected);
+                    rejected = 0;
                 }
                 report_at = now + REPORT_US;
             }
@@ -297,6 +402,7 @@ void p4_drawing_open(mu_font_t face)
             svg_renderer_attach_ir_buffers(&drawing->renderer, drawing->slots[0], drawing->slots[1],
                                            IR_MAX_BUFFER_BYTES);
             svg_renderer_set_antialias(&drawing->renderer, true);
+            svg_renderer_set_dither(&drawing->renderer, true);
             svg_renderer_set_lock(&drawing->renderer, take_lock, give_lock, lock);
         }
         if (!drawing || !lock || xTaskCreate(receive, "drawing_rx", 6144, NULL, 4, &receiver) != pdPASS) {
@@ -320,13 +426,26 @@ void p4_drawing_open(mu_font_t face)
 void p4_drawing_close(void)
 {
     atomic_store(&opened, false);
+    atomic_store(&playing, false);
 }
 
 bool p4_drawing_touch(int x, int y, bool pressed)
 {
     static bool down, hit;
     static int at;
+    static bool waking; /* this touch only ended the pictures */
     bool leave = false;
+    if (pressed && !down) {
+        waking = atomic_load(&playing);
+    }
+    if (pressed || down) {
+        atomic_store(&wake, true);
+    }
+    if (waking) {
+        down = pressed;
+        hit = false;
+        return false;
+    }
     if (pressed) {
         if (!down) {
             at = y * P4_UI_WIDTH + x;

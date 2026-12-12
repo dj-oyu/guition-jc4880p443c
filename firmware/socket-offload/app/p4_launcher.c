@@ -222,6 +222,10 @@ void p4_launcher_start(mu_font_t face)
     p4_agent_init(face);
     show_page(0);
     atomic_store_explicit(&enabled, true, memory_order_release);
+#ifdef GUITION_SIGNAGE_BENCH
+    drawing_open = true;
+    p4_drawing_open(font);
+#endif
 }
 
 #ifdef GUITION_PROBE_SFTP

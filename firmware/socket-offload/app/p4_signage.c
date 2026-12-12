@@ -1,0 +1,185 @@
+#include "p4_signage.h"
+
+#include <inttypes.h>
+#include <string.h>
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_partition.h"
+#include "esp_timer.h"
+#include "ir_framing.h"
+#include "p4_panel.h"
+#include "p4_svg_draw.h"
+#include "svg_anim.h"
+
+/* The file: head_t, page_t for each page, then for each page part_t, the scene
+ * (padded to 4 bytes), and the nodes, tracks and motion paths of its animation
+ * as the library's structs. */
+typedef struct {
+    char magic[4];
+    uint32_t pages, size, protocol, node_size, track_size, path_size;
+} head_t;
+typedef struct {
+    uint32_t offset, size, show_ms, piece;
+} page_t;
+typedef struct {
+    uint32_t scene, nodes, tracks, paths;
+} part_t;
+
+typedef struct {
+    svg_renderer_ctx_t renderer;
+    uint8_t slots[2][IR_MAX_BUFFER_BYTES];
+    uint8_t packet[IR_MAX_BUFFER_BYTES + sizeof(ir_packet_header_t)];
+    svg_anim_timeline_t timeline;
+} signage_t;
+
+static const char *const tag = "signage";
+static const head_t *head; /* mapped flash */
+static signage_t *signage;
+static uint32_t page;
+static int64_t page_at; /* 0: not drawn yet */
+
+static const page_t *pages(void)
+{
+    return (const page_t *)(head + 1);
+}
+
+static bool map(void)
+{
+    if (head) {
+        return true;
+    }
+    const esp_partition_t *const partition =
+        esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
+    esp_partition_mmap_handle_t handle;
+    const void *data;
+    if (!partition ||
+        esp_partition_mmap(partition, 0, partition->size, ESP_PARTITION_MMAP_DATA, &data, &handle) != ESP_OK) {
+        return false;
+    }
+    const head_t *const found = data;
+    bool good = !memcmp(found->magic, "SVGS", 4) && found->protocol == IR_PROTOCOL_VERSION &&
+                found->node_size == sizeof(svg_anim_node_t) && found->track_size == sizeof(svg_anim_track_t) &&
+                found->path_size == sizeof(svg_anim_motion_path_t) && found->size <= partition->size &&
+                found->pages && found->pages <= (found->size - sizeof(*found)) / sizeof(page_t);
+    const page_t *const table = (const page_t *)(found + 1);
+    for (uint32_t i = 0; good && i < found->pages; ++i) {
+        good = table[i].offset <= found->size && table[i].size <= found->size - table[i].offset &&
+               table[i].size >= sizeof(part_t);
+    }
+    if (!good) {
+        esp_partition_munmap(handle);
+        ESP_LOGW(tag, "No pictures for this firmware");
+        return false;
+    }
+    head = found;
+    ESP_LOGI(tag, "%" PRIu32 " pages, %" PRIu32 " bytes", head->pages, head->size);
+    return true;
+}
+
+static bool apply(const uint8_t *packet, size_t size, void *context)
+{
+    (void)context;
+    return svg_renderer_apply_packet(&signage->renderer, packet, size);
+}
+
+static bool load(const page_t *entry)
+{
+    const uint8_t *data = (const uint8_t *)head + entry->offset;
+    part_t part;
+    memcpy(&part, data, sizeof(part));
+    const size_t scene = (part.scene + 3) & ~3u, nodes = part.nodes * sizeof(svg_anim_node_t),
+                 tracks = part.tracks * sizeof(svg_anim_track_t), paths = part.paths * sizeof(svg_anim_motion_path_t);
+    if (part.scene > IR_MAX_BUFFER_BYTES || part.nodes > SVG_ANIM_MAX_NODES || part.tracks > SVG_ANIM_MAX_TRACKS ||
+        part.paths > SVG_ANIM_MAX_MOTION_PATHS || sizeof(part) + scene + nodes + tracks + paths != entry->size) {
+        return false;
+    }
+    data += sizeof(part);
+    const size_t size = ir_packet_pack(signage->packet, sizeof(signage->packet), IR_PKT_SCENE_FULL, 0, data, part.scene);
+    if (!size || !apply(signage->packet, size, NULL)) {
+        return false;
+    }
+    data += scene;
+    svg_anim_timeline_t *const timeline = &signage->timeline;
+    svg_anim_timeline_reset(timeline);
+    memcpy(timeline->nodes, data, nodes);
+    memcpy(timeline->tracks, data + nodes, tracks);
+    memcpy(timeline->motion_paths, data + nodes + tracks, paths);
+    timeline->node_count = part.nodes;
+    timeline->track_count = part.tracks;
+    timeline->motion_path_count = part.paths;
+    const size_t commit = ir_packet_pack(signage->packet, sizeof(signage->packet), IR_PKT_FRAME_COMMIT, 0, NULL, 0);
+    return commit && apply(signage->packet, commit, NULL);
+}
+
+bool p4_signage_start(void)
+{
+    if (!map()) {
+        return false;
+    }
+    if (!signage) {
+        signage = heap_caps_calloc(1, sizeof(*signage), MALLOC_CAP_SPIRAM);
+        if (!signage) {
+            return false;
+        }
+        svg_renderer_init(&signage->renderer, NULL, P4_UI_WIDTH, P4_UI_HEIGHT);
+        svg_renderer_attach_ir_buffers(&signage->renderer, signage->slots[0], signage->slots[1], IR_MAX_BUFFER_BYTES);
+        svg_renderer_set_antialias(&signage->renderer, true);
+        svg_renderer_set_dither(&signage->renderer, true);
+    }
+    return true;
+}
+
+bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
+{
+    const int64_t now = esp_timer_get_time();
+#ifdef GUITION_SIGNAGE_BENCH
+    static unsigned bench_frames, bench_us, bench_first, bench_area;
+    const bool due = page_at && (now - page_at >= 6000000 || (bench_frames > 20 && bench_us < 1000));
+    if (due && bench_frames > 1) {
+        ESP_LOGW(tag, "BENCH page %" PRIu32 " piece %" PRIu32 " first=%u us frames=%u each=%u us area=%u%%", page,
+                 pages()[page].piece, bench_first, bench_frames, bench_us / (bench_frames - 1),
+                 (unsigned)(bench_area / (bench_frames - 1) / (P4_UI_WIDTH * P4_UI_HEIGHT / 100)));
+    }
+    if (due) {
+        bench_frames = bench_us = bench_area = 0;
+    }
+#else
+    const bool due = page_at && now - page_at >= (int64_t)pages()[page].show_ms * 1000;
+#endif
+    if (!page_at || due) {
+        for (uint32_t tries = 0;; ++tries) {
+            if (tries == head->pages) {
+                return false;
+            }
+            page = due || tries ? (page + 1) % head->pages : page;
+            if (load(&pages()[page])) {
+                break;
+            }
+            ESP_LOGW(tag, "Page %" PRIu32 " cannot be shown", page);
+        }
+        page_at = now;
+        fresh = true;
+        ESP_LOGI(tag, "Page %" PRIu32 ", piece %" PRIu32, page, pages()[page].piece);
+    }
+    if (signage->timeline.track_count) {
+        uint8_t packet[64];
+        svg_anim_step(&signage->timeline, (float)(now - page_at) / 1000, page_at == now, true, packet, sizeof(packet),
+                      apply, NULL);
+    }
+    if (fresh) {
+        svg_renderer_invalidate(&signage->renderer);
+    }
+    signage->renderer.framebuffer = pixels;
+    const bool drawn = p4_svg_draw_changes(&signage->renderer, changed);
+#ifdef GUITION_SIGNAGE_BENCH
+    const unsigned spent = (unsigned)(esp_timer_get_time() - now);
+    if (bench_frames++) {
+        bench_us += spent;
+        bench_area += changed->w * changed->h;
+    } else {
+        bench_first = spent;
+    }
+#endif
+    return drawn;
+}
