@@ -162,10 +162,10 @@ static const page_t *pages(void)
 enum { BENCH_FIRST_MS = 1500 }; /* the moment of each page's first frame */
 
 /* Sums of the colors of each 40x40 tile, to compare with the same page drawn on a PC. */
-static void print_tiles(const uint16_t *pixels)
+static void print_tiles(const char *name, unsigned at, const uint16_t *pixels)
 {
     enum { TILE = 40 };
-    printf("TILES %u", (unsigned)page);
+    printf("%s %u %u", name, (unsigned)page, at);
     for (unsigned ty = 0; ty < P4_UI_HEIGHT; ty += TILE) {
         for (unsigned tx = 0; tx < P4_UI_WIDTH; tx += TILE) {
             unsigned sum = 0;
@@ -277,7 +277,7 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
 {
     const int64_t now = esp_timer_get_time();
 #ifdef GUITION_SIGNAGE_BENCH
-    static unsigned bench_frames, bench_us, bench_first, bench_area;
+    static unsigned bench_frames, bench_us, bench_first, bench_area, bench_at;
     const bool due = page_at && (now - page_at >= 6000000 || (bench_frames > 20 && bench_us < 1000));
     if (due && bench_frames > 1) {
         ESP_LOGW(tag, "BENCH page %" PRIu32 " piece %" PRIu32 " first=%u us frames=%u each=%u us area=%u%%", page,
@@ -287,6 +287,8 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
         ESP_LOGW(tag, "STACK never used: %u, %u", p4_svg_draw_stack[0], p4_svg_draw_stack[1]);
     }
     if (due) {
+        /* the last frame: all the changes since the first one, drawn piece by piece */
+        print_tiles("LATER", bench_at, pixels);
         bench_frames = bench_us = bench_area = 0;
     }
 #else
@@ -309,7 +311,8 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
     }
     float at = (float)(now - page_at) / 1000;
 #ifdef GUITION_SIGNAGE_BENCH
-    at = page_at == now ? BENCH_FIRST_MS : at;
+    bench_at = page_at == now ? BENCH_FIRST_MS : (unsigned)at;
+    at = bench_at;
 #endif
     if (signage->timeline.track_count) {
         uint8_t packet[64];
@@ -328,7 +331,7 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
         bench_area += changed->w * changed->h;
     } else {
         bench_first = spent;
-        print_tiles(pixels);
+        print_tiles("TILES", bench_at, pixels);
     }
 #endif
     return drawn;
