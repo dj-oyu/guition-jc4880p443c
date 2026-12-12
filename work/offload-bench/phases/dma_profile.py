@@ -301,6 +301,9 @@ static uint32_t relay_offset, relay_packets;""")
             if no_c6:
                 edit(bench / "optimize/p4-tick.sdkconfig", "CONFIG_ESP_HOSTED_ENABLED=y",
                      "# CONFIG_ESP_HOSTED_ENABLED is not set")
+                # GUITION's samples run the PSRAM at 200 MHz. The C6 build keeps the 80 MHz its SDIO path was tuned on.
+                edit(bench / "optimize/p4-tick.sdkconfig", "CONFIG_SPIRAM_SPEED_80M=y",
+                     "CONFIG_SPIRAM_SPEED_200M=y")
             else:
                 driver = bench / "p4-bulk/local/espressif__esp_hosted/host/drivers/transport/sdio/sdio_drv.c"
                 anchor = "void check_if_max_freq_used(uint8_t chip_type)"
@@ -323,9 +326,10 @@ static uint32_t relay_offset, relay_packets;""")
             probe = source.parent / "components/probe_tools"
             lua = source.parent / "components/probe_lua"
             agent = source.parent / "components/zclaw_agent"
+            svg = source.parent / "components/svg_renderer"
             edit(bench / "p4-bulk/CMakeLists.txt", "project(offload_sink)",
                  'list(APPEND EXTRA_COMPONENT_DIRS ' +
-                 " ".join(f'"{component.as_posix()}"' for component in (mu, kana, probe, lua, agent)) +
+                 " ".join(f'"{component.as_posix()}"' for component in (mu, kana, probe, lua, agent, svg)) +
                  ')\nproject(offload_sink)')
             edit(main / "p4_sink.c", (main / "p4_sink.c").read_text(encoding="utf-8"),
                  (source / "app/p4_socket_viewer.c").read_text(encoding="utf-8"))
@@ -365,7 +369,7 @@ static uint32_t relay_offset, relay_packets;""")
                 source / "app/p4_agent_runtime.c", source / "app/p4_device_catalog.c",
                 source / "app/p4_agent_store.c",
                 source / "app/p4_agent_markup.c",
-                source / "app/p4_pc_setup.c",
+                source / "app/p4_pc_setup.c", source / "app/p4_drawing.c",
                 source / "services/zero_wire_feed.c",
             )
             if not no_c6:
@@ -399,7 +403,7 @@ static uint32_t relay_offset, relay_packets;""")
                  'INCLUDE_DIRS "." ' + " ".join(f'"{path.as_posix()}"' for path in includes))
             edit(main / "CMakeLists.txt", "PRIV_REQUIRES ",
                  "PRIV_REQUIRES esp_http_client esp_driver_usb_serial_jtag esp_driver_i2c "
-                 "mbedtls tcp_transport http_parser mu_render p4_kana_keyboard probe_tools probe_lua zclaw_agent "
+                 "mbedtls tcp_transport http_parser mu_render p4_kana_keyboard probe_tools probe_lua zclaw_agent svg_renderer "
                  "ulp fatfs sdmmc esp_driver_sdmmc esp_driver_gpio esp_hw_support esp_event json ")
             if not socket_path_bench:
                 cmake = main / "CMakeLists.txt"

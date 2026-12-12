@@ -1,5 +1,6 @@
 #include "p4_launcher.h"
 #include "p4_agent_view.h"
+#include "p4_drawing.h"
 #include "p4_kana_keyboard.h"
 #include "p4_key_repeat.h"
 #include "p4_network_settings.h"
@@ -29,6 +30,7 @@ enum {
     HOME_RSS,
 #endif
     HOME_AGENT,
+    HOME_DRAWING,
 #ifdef GUITION_PROBE_SFTP
     HOME_PROBE,
 #endif
@@ -46,6 +48,7 @@ static const mu_area_t rss_tile = APP_TILE(HOME_RSS);
 #endif
 static const mu_area_t settings_tile = APP_TILE(HOME_SETTINGS);
 static const mu_area_t agent_tile = APP_TILE(HOME_AGENT);
+static const mu_area_t drawing_tile = APP_TILE(HOME_DRAWING);
 #ifdef GUITION_PROBE_SFTP
 static const mu_area_t probe_tile = APP_TILE(HOME_PROBE);
 static const mu_area_t probe_back = { 48, 27, 95, 74 };
@@ -56,6 +59,7 @@ static _Atomic probe_view_t probe_view;
 static _Atomic bool settings_open;
 static _Atomic bool rss_open;
 static _Atomic bool agent_open;
+static _Atomic bool drawing_open;
 static const mu_area_t lock_button = { 667, 8, 751, 55 };
 static mu_font_t font;
 static _Atomic unsigned epoch;
@@ -126,6 +130,13 @@ static void draw_home(uint16_t *pixels)
     mu_draw_text(&dc, terminal.x1 + mu_w(&terminal) / 2 - mu_text_width(font, ">_") / 2,
                  terminal.y1 + (mu_h(&terminal) - mu_font_line_h(font)) / 2,
                  font, MU_RGB(0x243950), ">_");
+    draw_app_tile(&dc, &drawing_tile, "Drawing");
+    const mu_area_t board = mu_rect(drawing_tile.x1 + 81, drawing_tile.y1 + 42, 52, 40);
+    const mu_area_t sun = mu_rect(board.x1 + 33, board.y1 + 7, 11, 11);
+    mu_rrect(&dc, &board, 8, 0xf7f2dc, 0xe3d7a8);
+    mu_rrect(&dc, &sun, 5, 0xe08a4a, 0xe08a4a);
+    mu_triangle(&dc, board.x1 + 20, board.y1 + 10, board.x1 + 7, board.y1 + 32,
+                 board.x1 + 35, board.y1 + 32, MU_RGB(0x4f8a6b));
 #ifdef GUITION_PROBE_SFTP
     draw_app_tile(&dc, &probe_tile, "Probe");
     const mu_area_t trace = mu_rect(probe_tile.x1 + 81, probe_tile.y1 + 42, 52, 40);
@@ -145,7 +156,7 @@ static void draw_home(uint16_t *pixels)
                  font, MU_RGB(0x22223a), "Lock");
 }
 
-static void draw_back(const mu_dc_t *dc, mu_area_t box)
+void p4_launcher_draw_back(const mu_dc_t *dc, mu_area_t box)
 {
     mu_rrect(dc, &box, 11, 0x203047, 0x1b283a);
     const int x = box.x1 + BUTTON_SIZE / 2, y = box.y1 + BUTTON_SIZE / 2;
@@ -162,7 +173,7 @@ static void draw_connecting(uint16_t *pixels)
     mu_fill(&dc, &dc.clip, MU_RGB(0x101a2a));
     center_text(&dc, 186, "Camera", MU_RGB(0xf4f7fc));
     center_text(&dc, 238, "Connecting...", MU_RGB(0xa9c0d9));
-    draw_back(&dc, home_button(P4_UI_WIDTH, P4_UI_HEIGHT));
+    p4_launcher_draw_back(&dc, home_button(P4_UI_WIDTH, P4_UI_HEIGHT));
 }
 
 static mu_area_t to_panel(mu_area_t area, const panel_video_view_t *view)
@@ -229,7 +240,7 @@ static void draw_probe(uint16_t *pixels)
     };
     const mu_dc_t dc = screen_context(pixels);
     mu_fill(&dc, &dc.clip, MU_RGB(0x101a2a));
-    draw_back(&dc, probe_back);
+    p4_launcher_draw_back(&dc, probe_back);
     mu_draw_text(&dc, 117, 36, font, MU_RGB(0xf4f7fc), "Probe");
     const probe_view_t view = atomic_load(&probe_view);
     const p4_probe_state_t state = view == PROBE_LEAVING ?
@@ -294,6 +305,7 @@ void p4_launcher_redraw(void)
     }
 #endif
     panel_ui_show(atomic_load(&agent_open) ? p4_agent_draw :
+                  atomic_load(&drawing_open) ? p4_drawing_draw :
                   atomic_load(&settings_open) ? p4_settings_draw : draw_home);
 }
 
@@ -315,7 +327,8 @@ bool p4_launcher_can_auto_lock(void)
     }
 #endif
     return atomic_load(&enabled) && !(p4_launcher_epoch() & 1) &&
-           !atomic_load(&settings_open) && !atomic_load(&rss_open) && !atomic_load(&agent_open);
+           !atomic_load(&settings_open) && !atomic_load(&rss_open) && !atomic_load(&agent_open) &&
+           !atomic_load(&drawing_open);
 }
 
 bool p4_launcher_touch(p4_touch_sample_t sample)
@@ -355,6 +368,14 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
         if (p4_rss_touch(x, y, sample.pressed)) {
             rss_open = false;
             p4_rss_close();
+            show_page(page + 2);
+        }
+        return true;
+    }
+    if (!camera && atomic_load(&drawing_open)) {
+        if (p4_drawing_touch(x, y, sample.pressed)) {
+            drawing_open = false;
+            p4_drawing_close();
             show_page(page + 2);
         }
         return true;
@@ -426,6 +447,10 @@ bool p4_launcher_touch(p4_touch_sample_t sample)
             } else if (mu_has_point(&agent_tile, start_x, start_y)) {
                 agent_open = true;
                 p4_agent_open();
+            } else if (mu_has_point(&drawing_tile, start_x, start_y)) {
+                drawing_open = true;
+                p4_drawing_open(font);
+                ESP_LOGI("launcher", "Drawing opened");
 #ifdef GUITION_PROBE_SFTP
             } else if (mu_has_point(&probe_tile, start_x, start_y)) {
                 p4_launcher_show_probe();
@@ -461,7 +486,7 @@ void p4_launcher_draw_navigation(uint16_t *pixels, const panel_video_view_t *vie
     const mu_area_t box = home_button(view->width, view->height);
     const mu_dc_t dc = { .buf = pixels, .buf_area = mu_rect(0, 0, view->stride, view->height),
                          .clip = box };
-    draw_back(&dc, box);
+    p4_launcher_draw_back(&dc, box);
     portENTER_CRITICAL(&button_lock);
     live_button = to_panel(box, view);
     portEXIT_CRITICAL(&button_lock);

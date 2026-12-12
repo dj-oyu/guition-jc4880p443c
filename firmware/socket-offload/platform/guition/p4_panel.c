@@ -228,7 +228,8 @@ static esp_err_t present_video(unsigned width, unsigned height, unsigned stride,
     const int64_t start = esp_timer_get_time();
     ESP_RETURN_ON_ERROR(ppa_do_scale_rotate_mirror(ppa, &transform), TAG, "PPA transform");
     rotate_us += esp_timer_get_time() - start;
-    return submit_frame(back, 0, HEIGHT);
+    ESP_RETURN_ON_ERROR(submit_frame(back, 0, HEIGHT), TAG, "Present video");
+    return wait_for_scanout();
 }
 
 static panel_ui_rect_t merge_ui_change(panel_ui_rect_t a, panel_ui_rect_t b)
@@ -243,12 +244,23 @@ static panel_ui_rect_t merge_ui_change(panel_ui_rect_t a, panel_ui_rect_t b)
                              (a_bottom > b_bottom ? a_bottom : b_bottom) - y };
 }
 
+/* The PPA can stop for good when the last unit it cuts a block into is small (DIG-734). ESP-IDF
+ * 5.5.4 works around most sizes, but not 621x195. Whole units never leave such a remainder. */
+static panel_ui_rect_t whole_ppa_units(panel_ui_rect_t area)
+{
+    const unsigned x = area.x / 64 * 64, y = area.y / 32 * 32;
+    const unsigned right = (area.x + area.width + 63) / 64 * 64, bottom = (area.y + area.height + 31) / 32 * 32;
+    return (panel_ui_rect_t){ x, y, (right < P4_UI_WIDTH ? right : P4_UI_WIDTH) - x,
+                             (bottom < P4_UI_HEIGHT ? bottom : P4_UI_HEIGHT) - y };
+}
+
 static esp_err_t present_ui_change(panel_ui_rect_t changed)
 {
     ESP_RETURN_ON_ERROR(wait_for_scanout(), TAG, "Previous LCD frame");
     const panel_ui_rect_t full = { 0, 0, P4_UI_WIDTH, P4_UI_HEIGHT };
     /* Each scanout buffer last held a different UI frame. Reapply the prior change too. */
-    const panel_ui_rect_t region = partial_ui_active ? merge_ui_change(previous_ui_change, changed) : full;
+    const panel_ui_rect_t region = partial_ui_active ?
+        whole_ppa_units(merge_ui_change(previous_ui_change, changed)) : full;
     const unsigned back = 1 - front;
     const unsigned y = P4_UI_WIDTH - region.x - region.width;
     const ppa_srm_oper_config_t transform = {
@@ -276,10 +288,12 @@ static esp_err_t submit_frame(unsigned back, unsigned y_start, unsigned y_end)
                         TAG, "LCD frame submit");
     // The driver has queued this buffer even if a subsequent refresh wait times out.
     front = back;
-    xSemaphoreTake(refresh, 0);
+    while (xSemaphoreTake(refresh, 0) == pdTRUE) {
+    }
+    // The next frame waits before it touches the other buffer, so the caller can draw it meanwhile.
     refresh_remaining = 2;
-    ESP_RETURN_ON_ERROR(wait_for_scanout(), TAG, "Submitted LCD frame");
     if (!atomic_load(&backlight_on)) {
+        ESP_RETURN_ON_ERROR(wait_for_scanout(), TAG, "Submitted LCD frame");
         const unsigned level = atomic_load(&brightness);
         ESP_RETURN_ON_ERROR(set_backlight_duty(level), TAG, "Turn on backlight");
         atomic_store(&backlight_on, true);
@@ -356,6 +370,7 @@ static void render_task(void *arg)
             continue;
         }
         if (!frame.jpeg) {
+            ESP_ERROR_CHECK_WITHOUT_ABORT(wait_for_scanout());
             xSemaphoreGive(finished);
             continue;
         }
@@ -372,7 +387,8 @@ esp_err_t panel_video_init(void)
 {
     available = xQueueCreate(BUFFER_COUNT, sizeof(uint8_t *));
     pending = xQueueCreate(BUFFER_COUNT, sizeof(video_frame_t));
-    refresh = xSemaphoreCreateBinaryStatic(&refresh_storage);
+    /* Counts both refreshes of a frame even if they pass while the next one is being drawn. */
+    refresh = xSemaphoreCreateCountingStatic(2, 0, &refresh_storage);
     finished = xSemaphoreCreateBinary();
     ESP_RETURN_ON_FALSE(available && pending && refresh && finished, ESP_ERR_NO_MEM, TAG, "Video queues");
     ESP_RETURN_ON_ERROR(start_panel(), TAG, "LCD initialization");
@@ -381,7 +397,12 @@ esp_err_t panel_video_init(void)
     const jpeg_decode_memory_alloc_cfg_t input = { .buffer_direction = JPEG_DEC_ALLOC_INPUT_BUFFER };
     const jpeg_decode_memory_alloc_cfg_t output = { .buffer_direction = JPEG_DEC_ALLOC_OUTPUT_BUFFER };
     const ppa_client_config_t ppa_cfg = { .oper_type = PPA_OPERATION_SRM, .data_burst_length = PPA_DATA_BURST_LENGTH_64 };
-    const ppa_client_config_t ui_ppa_cfg = { .oper_type = PPA_OPERATION_SRM, .data_burst_length = PPA_DATA_BURST_LENGTH_16 };
+#if CONFIG_SPIRAM_SPEED >= 200
+    const ppa_data_burst_length_t ui_burst = PPA_DATA_BURST_LENGTH_64;
+#else
+    const ppa_data_burst_length_t ui_burst = PPA_DATA_BURST_LENGTH_16;
+#endif
+    const ppa_client_config_t ui_ppa_cfg = { .oper_type = PPA_OPERATION_SRM, .data_burst_length = ui_burst };
     ESP_RETURN_ON_ERROR(jpeg_new_decoder_engine(&engine, &decoder), TAG, "JPEG engine");
     ESP_RETURN_ON_ERROR(ppa_register_client(&ppa_cfg, &ppa), TAG, "PPA engine");
     ESP_RETURN_ON_ERROR(ppa_register_client(&ui_ppa_cfg, &ui_ppa), TAG, "UI PPA engine");

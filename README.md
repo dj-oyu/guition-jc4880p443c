@@ -115,10 +115,18 @@ python -B work/offload-bench/phases/dma_profile.py p4 --hardware --panel-mjpeg -
 ```
 
 `--no-c6` defines `GUITION_NO_C6` and disables ESP-Hosted. Display, touch,
-standby with touch or timer wake, PC Setup over P4 USB, and local Agent sessions
-are available. The launcher omits Camera and Zero Wire, and Settings omits
+standby with touch or timer wake, PC Setup over P4 USB, Drawing, and local Agent
+sessions are available. The launcher omits Camera and Zero Wire, and Settings omits
 Camera, Wi-Fi and Tailscale. Model requests require a network connection. The
 merged P4 image is `work/offload-bench/optimize/bulk-no-c6-p4.bin`.
+
+**Drawing** shows the SVG drawings that StackChan makes. StackChan compiles the
+SVG and moves its parts; the P4 only receives the binary scene over its USB port
+and renders it, so it works without the C6. Until the two boards are wired
+together, a PC relays the packets with StackChan's `firmware/next/svg_bridge.py
+<StackChan port> --to <P4 port>`. Open **Drawing** before starting the relay.
+StackChan can also ask for the picture on the screen; it gets back a JPEG.
+PC Setup and Drawing use the same USB port, so only one can run at a time.
 
 **Settings** controls panel brightness and the camera's default HUD state.
 Both preferences are saved on the P4. The Wi-Fi pane accepts a 2.4 GHz network
