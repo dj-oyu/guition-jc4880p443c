@@ -414,7 +414,7 @@ esp_err_t panel_video_init(void)
         ESP_RETURN_ON_FALSE(buffer && capacity >= P4_PANEL_JPEG_CAPACITY, ESP_ERR_NO_MEM, TAG, "JPEG input buffer");
         xQueueSend(available, &buffer, 0);
     }
-    return xTaskCreatePinnedToCore(render_task, "mjpeg_lcd", 6144, NULL, 5, NULL, 1) == pdPASS
+    return xTaskCreatePinnedToCore(render_task, "mjpeg_lcd", 12 * 1024 /* drawings: see HELP_STACK in p4_svg_draw.c */, NULL, 5, NULL, 1) == pdPASS
         ? ESP_OK : ESP_ERR_NO_MEM;
 }
 

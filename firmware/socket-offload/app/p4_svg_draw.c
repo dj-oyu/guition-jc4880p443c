@@ -18,6 +18,7 @@ enum {
     SHARE = 16,          /* pieces for the whole area, when large enough */
     PIECE_AREA = 5000,   /* pixels; below this, cutting costs more than it saves */
     ROWS = 16,
+    HELP_STACK = 12 * 1024, /* filters and masks nest: up to about 10 KB */
     HELP_PRIORITY = 3,   /* below the receiver (4): the panel task (5) keeps the other core busy */
 };
 
@@ -39,12 +40,19 @@ static void draw_pieces(svg_render_scratch_t *own)
     }
 }
 
+#ifdef GUITION_SIGNAGE_BENCH
+unsigned p4_svg_draw_stack[2]; /* bytes never used, of the caller and the helper */
+#endif
+
 static void help(void *context)
 {
     (void)context;
     for (;;) {
         xSemaphoreTake(start, portMAX_DELAY);
         draw_pieces(scratch[1]);
+#ifdef GUITION_SIGNAGE_BENCH
+        p4_svg_draw_stack[1] = uxTaskGetStackHighWaterMark(NULL);
+#endif
         xSemaphoreGive(done);
     }
 }
@@ -70,9 +78,22 @@ static bool two_cores(void)
         start = xSemaphoreCreateBinary();
         done = xSemaphoreCreateBinary();
         ready = scratch[1] && start && done &&
-                xTaskCreatePinnedToCore(help, "svg_draw", 6144, NULL, HELP_PRIORITY, NULL, 0) == pdPASS;
+                xTaskCreatePinnedToCore(help, "svg_draw", HELP_STACK, NULL, HELP_PRIORITY, NULL, 0) == pdPASS;
     }
     return ready;
+}
+
+void p4_svg_draw_prepare(svg_renderer_ctx_t *renderer)
+{
+    /* Blurred pictures. The library makes them smaller when they do not fit. */
+    enum { FILTER_BYTES = 4 * 1024 * 1024 };
+    two_cores();
+    void *const memory = heap_caps_aligned_alloc(64, FILTER_BYTES, MALLOC_CAP_SPIRAM);
+    if (memory) {
+        svg_renderer_set_filter_memory(renderer, memory, FILTER_BYTES, scratch[0]);
+    }
+    ESP_LOGI(tag, "filter memory: %s; %u PSRAM bytes left", memory ? "4 MB" : "none",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 }
 
 bool p4_svg_draw_changes(svg_renderer_ctx_t *renderer, svg_rect_t *changed)
@@ -123,6 +144,9 @@ bool p4_svg_draw_changes(svg_renderer_ctx_t *renderer, svg_rect_t *changed)
         xSemaphoreGive(start);
     }
     draw_pieces(scratch[0]);
+#ifdef GUITION_SIGNAGE_BENCH
+    p4_svg_draw_stack[0] = uxTaskGetStackHighWaterMark(NULL);
+#endif
     if (both) {
         xSemaphoreTake(done, portMAX_DELAY);
     }

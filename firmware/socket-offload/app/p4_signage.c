@@ -93,6 +93,66 @@ static void check_mix(void)
 }
 #endif
 
+#ifdef GUITION_SIGNAGE_BENCH
+#include "renderer_fx.h"
+
+/* The same for what blur and group opacity use. */
+static void check_fx(void)
+{
+    enum { ROOM = 8192, OUT = 1024, KINDS = 7, ROUNDS = 300 };
+    static const char *const names[KINDS] = { "fir8", "fir8 any", "fir16", "fir16 any", "between", "mix", "fade" };
+    static uint8_t __attribute__((aligned(16))) in[ROOM], a[OUT + 64], b[OUT + 64];
+    uint32_t seed = 7, bad[KINDS] = {0}, cycles[KINDS][2] = {0}, count[KINDS] = {0};
+    for (int round = 0; round < ROUNDS; ++round) {
+        for (int i = 0; i < ROOM; ++i) {
+            seed = seed * 1103515245u + 12345u;
+            in[i] = round == 0 ? 255 : seed >> 16;
+        }
+        static uint16_t __attribute__((aligned(16))) planes[4][512];
+        static const uint16_t full[4] = { 128, 63488, 2016, 3968 };
+        for (int i = 0; i < 4 * 512; ++i) {
+            planes[i / 512][i % 512] = ((uint16_t *)in)[i] % (full[i / 512] + 1u);
+        }
+        const uint32_t at = seed >> 8;
+        svg_fx_kernel_t k;
+        svg_fx_kernel(&k, .5f + (at % 97) / 10.f);
+        for (int kind = 0; kind < KINDS; ++kind) {
+            memcpy(a, in + 2048, sizeof(a));
+            memcpy(b, in + 2048, sizeof(b));
+            const size_t blocks = 1 + at % 8, off = (at >> 4) % 16;
+            for (int c = 0; c < 2; ++c) {
+                uint8_t *const o = c ? b : a;
+                uint16_t *const o16 = (uint16_t *)o;
+                const uint16_t *const i16 = (const uint16_t *)in;
+                const bool even = round & 1, dither = round & 2;
+                const uint32_t x0 = off, x1 = off + 1 + at % 200, w0 = (at >> 3) % 32769, t = esp_cpu_get_cycle_count();
+                switch (kind) {
+                case 0: (c ? svg_fx_fir_u8_c : svg_fx_fir_u8)(o, even ? 16 : 32, in, 16, blocks, &k); break;
+                case 1: (c ? svg_fx_fir_u8_c : svg_fx_fir_u8)(o, even ? 16 : 32, in + off, even ? 1 : 4, blocks, &k); break;
+                case 2: (c ? svg_fx_fir_u16_c : svg_fx_fir_u16)(o16, even ? 8 : 16, i16, 8, blocks, &k); break;
+                case 3: (c ? svg_fx_fir_u16_c : svg_fx_fir_u16)(o16, even ? 8 : 16, i16 + off / 2, even ? 1 : 4, blocks, &k); break;
+                case 4: (c ? svg_fx_between_c : svg_fx_between)(o16, planes[1], planes[1] + 256, blocks * 4, w0, 32768 - w0, 15 + at % 9); break;
+                case 5: (c ? svg_fx_mix_c : svg_fx_mix)(o16, planes[0], 512, x0, x1, round, dither, false); break;
+                default: (c ? svg_fx_lerp_c : svg_fx_lerp)(o16 + x0, i16 + x0, x1 - x0, at % 256, x0, round, dither, false); break;
+                }
+                cycles[kind][c] += esp_cpu_get_cycle_count() - t;
+            }
+            count[kind] += kind < 2 ? blocks * 16 * (2 * k.radius + 1) : kind < 4 ? blocks * 8 * (2 * k.radius + 1) :
+                           kind == 4 ? blocks * 32 : 1 + at % 200;
+            for (int i = 0; i < OUT; ++i) {
+                if (a[i] != b[i] && !bad[kind]++) {
+                    ESP_LOGE(tag, "FX %s round %d at %d: %02x, C %02x", names[kind], round, i, a[i], b[i]);
+                }
+            }
+        }
+    }
+    for (int kind = 0; kind < KINDS; ++kind) {
+        ESP_LOGW(tag, "FX %s: %u wrong, %.2f cycles each, C %.2f", names[kind], (unsigned)bad[kind],
+                 (double)cycles[kind][0] / count[kind], (double)cycles[kind][1] / count[kind]);
+    }
+}
+#endif
+
 static const page_t *pages(void)
 {
     return (const page_t *)(head + 1);
@@ -129,6 +189,7 @@ static bool map(void)
     }
 #ifdef GUITION_SIGNAGE_BENCH
     check_mix();
+    check_fx();
 #endif
     const esp_partition_t *const partition =
         esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
@@ -207,6 +268,7 @@ bool p4_signage_start(void)
         svg_renderer_attach_ir_buffers(&signage->renderer, signage->slots[0], signage->slots[1], IR_MAX_BUFFER_BYTES);
         svg_renderer_set_antialias(&signage->renderer, true);
         svg_renderer_set_dither(&signage->renderer, true);
+        p4_svg_draw_prepare(&signage->renderer);
     }
     return true;
 }
@@ -221,6 +283,8 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
         ESP_LOGW(tag, "BENCH page %" PRIu32 " piece %" PRIu32 " first=%u us frames=%u each=%u us area=%u%%", page,
                  pages()[page].piece, bench_first, bench_frames, bench_us / (bench_frames - 1),
                  (unsigned)(bench_area / (bench_frames - 1) / (P4_UI_WIDTH * P4_UI_HEIGHT / 100)));
+        extern unsigned p4_svg_draw_stack[2];
+        ESP_LOGW(tag, "STACK never used: %u, %u", p4_svg_draw_stack[0], p4_svg_draw_stack[1]);
     }
     if (due) {
         bench_frames = bench_us = bench_area = 0;
