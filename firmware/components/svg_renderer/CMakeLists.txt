@@ -1,4 +1,4 @@
-idf_component_register(SRCS "renderer.c" "renderer_pie.c" "ir_framing.c" "svg_anim.c" INCLUDE_DIRS "include")
+idf_component_register(SRCS "renderer.c" "renderer_pie.c" "renderer_fx.c" "ir_framing.c" "svg_anim.c" INCLUDE_DIRS "include")
 # The app builds with -Og; filling 800x480 pixels needs more.
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
 # The same amounts of motion per scene as the sender (StackChan) and the signage pack use.

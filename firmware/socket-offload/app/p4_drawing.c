@@ -403,6 +403,7 @@ void p4_drawing_open(mu_font_t face)
                                            IR_MAX_BUFFER_BYTES);
             svg_renderer_set_antialias(&drawing->renderer, true);
             svg_renderer_set_dither(&drawing->renderer, true);
+            p4_svg_draw_prepare(&drawing->renderer);
             svg_renderer_set_lock(&drawing->renderer, take_lock, give_lock, lock);
         }
         if (!drawing || !lock || xTaskCreate(receive, "drawing_rx", 6144, NULL, 4, &receiver) != pdPASS) {
