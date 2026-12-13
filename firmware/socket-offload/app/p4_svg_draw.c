@@ -98,7 +98,14 @@ void p4_svg_draw_prepare(svg_renderer_ctx_t *renderer)
     if (still && !svg_renderer_set_still_memory(renderer, still, still_bytes)) {
         heap_caps_free(still);
     }
-    ESP_LOGI(tag, "filter memory: %s, still picture: %s; %u PSRAM bytes left", memory ? "4 MB" : "none", still ? "yes" : "no",
+    /* Shapes that are drawn again and again (wobbling lines above all) keep the area they cover. */
+    enum { SHAPE_BYTES = 1024 * 1024 };
+    void *const shapes = heap_caps_aligned_alloc(64, SHAPE_BYTES, MALLOC_CAP_SPIRAM);
+    if (shapes && !svg_renderer_set_shape_memory(renderer, shapes, SHAPE_BYTES)) {
+        heap_caps_free(shapes);
+    }
+    ESP_LOGI(tag, "filter memory: %s, still picture: %s, shapes: %s; %u PSRAM bytes left", memory ? "4 MB" : "none",
+             still ? "yes" : "no", shapes ? "1 MB" : "none",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 }
 
