@@ -92,7 +92,13 @@ void p4_svg_draw_prepare(svg_renderer_ctx_t *renderer)
     if (memory) {
         svg_renderer_set_filter_memory(renderer, memory, FILTER_BYTES, scratch[0]);
     }
-    ESP_LOGI(tag, "filter memory: %s; %u PSRAM bytes left", memory ? "4 MB" : "none",
+    /* The part behind the first moving thing is kept as a picture and copied. */
+    const size_t still_bytes = svg_renderer_still_bytes(renderer);
+    void *const still = heap_caps_aligned_alloc(64, still_bytes, MALLOC_CAP_SPIRAM);
+    if (still && !svg_renderer_set_still_memory(renderer, still, still_bytes)) {
+        heap_caps_free(still);
+    }
+    ESP_LOGI(tag, "filter memory: %s, still picture: %s; %u PSRAM bytes left", memory ? "4 MB" : "none", still ? "yes" : "no",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 }
 
