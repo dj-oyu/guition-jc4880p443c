@@ -121,10 +121,19 @@ Camera, Wi-Fi and Tailscale. Model requests require a network connection. The
 merged P4 image is `work/offload-bench/optimize/bulk-no-c6-p4.bin`.
 
 **Drawing** shows the SVG drawings that StackChan makes. StackChan compiles the
-SVG and moves its parts; the P4 only receives the binary scene over its USB port
-and renders it, so it works without the C6. Until the two boards are wired
-together, a PC relays the packets with StackChan's `firmware/next/svg_bridge.py
-<StackChan port> --to <P4 port>`. Open **Drawing** before starting the relay.
+SVG and moves its parts; the P4 only receives the binary scene and renders it,
+so it works without the C6. The scene arrives over a UART on JP1 (2 Mbit/s, 3.3 V):
+
+| JP1 | Direction | StackChan PORT.C | ESP-Mosaico H1 |
+| --- | --- | --- | --- |
+| 12 (GPIO30) | P4 receives | yellow (G17) | 2 (GPIO46) |
+| 14 (GPIO29) | P4 sends | white (G18) | 4 (GPIO47) |
+| 16 | ground | black | 20 |
+
+Leave the 5 V and 3.3 V pins unconnected; each board keeps its own supply.
+Without the wires, a PC can relay the packets over USB with StackChan's
+`firmware/next/svg_bridge.py <StackChan port> --to <P4 port>`. Open **Drawing**
+before starting the relay.
 StackChan can also ask for the picture on the screen; it gets back a JPEG.
 PC Setup and Drawing use the same USB port, so only one can run at a time.
 

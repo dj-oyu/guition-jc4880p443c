@@ -5,7 +5,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "driver/gpio.h"
 #include "driver/jpeg_encode.h"
+#include "driver/uart.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
@@ -13,7 +15,9 @@
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
+#include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "mbedtls/base64.h"
 #include "p4_launcher.h"
@@ -22,7 +26,10 @@
 #include "p4_svg_draw.h"
 #include "renderer.h"
 
-/* One packet per line, {"svg":"<base64>"}. Once a second the P4 answers
+/* StackChan is either wired to JP1 (2 Mbit/s, 3.3 V: pin 14 sends, pin 12 receives,
+ * pin 16 is ground) or relayed by a PC over USB. Both are read; taps and pictures go
+ * to the one that sent the last packet.
+ * One packet per line, {"svg":"<base64>"}. Once a second the P4 answers
  * "svglink <id> <width> <height>", where id is the CRC32 of the scene on screen
  * (0 for none) and the size is that of the screen in pixels. The sender repeats
  * the scene if the id differs.
@@ -42,6 +49,13 @@ enum {
     SHOT_SIZE = 64 * 1024, /* base64 with its NUL */
     SHOT_PART = 440,       /* StackChan reads lines of up to 511 bytes */
     READ_MS = 20,
+    WIRE_UART = UART_NUM_1,
+    WIRE_BAUD = 2000000,
+    WIRE_TX = 29,
+    WIRE_RX = 30,
+    WIRE_RING = 8192,          /* 40 ms */
+    WIRE_EARLY = 32,           /* of the 128-byte FIFO: leaves the interrupt 0.48 ms, the default 0.04 ms overflowed */
+    WIRE_STORE = 128 * 1024,   /* the wire cannot wait while a heavy scene is drawn: a whole scene fits */
     LINK_US = 1000000,
     REPORT_US = 5000000,
 #ifdef GUITION_SIGNAGE_BENCH
@@ -51,11 +65,19 @@ enum {
 #endif
 };
 
+typedef enum { PORT_USB, PORT_WIRE, PORTS } port_t;
+
+typedef struct {
+    size_t used;
+    bool skipping;
+    char line[LINE_SIZE];
+} input_t;
+
 typedef struct {
     svg_renderer_ctx_t renderer;
     uint8_t slots[2][IR_MAX_BUFFER_BYTES];
     uint8_t packet[PACKET_SIZE];
-    char line[LINE_SIZE];
+    input_t input[PORTS];
     char shot[SHOT_SIZE];
     uint16_t *sheet; /* four moments, allocated when first asked for */
 } drawing_t;
@@ -65,6 +87,8 @@ static const mu_area_t back = { 740, 420, 787, 467 };
 static drawing_t *drawing;
 static SemaphoreHandle_t lock;
 static TaskHandle_t receiver;
+static StreamBufferHandle_t wire; /* NULL: no UART */
+static port_t peer;             /* receiver task: where the last packet came from */
 static mu_font_t font;
 static const char *notice;
 static bool repaint;            /* panel task */
@@ -219,6 +243,64 @@ static bool update(uint16_t *pixels, panel_ui_rect_t *changed)
     return area.w && area.h;
 }
 
+/* Empties the UART into PSRAM at once. */
+static void drain_wire(void *context)
+{
+    (void)context;
+    static uint8_t chunk[512];
+    for (;;) {
+        size_t waiting = 0;
+        uart_get_buffered_data_len(WIRE_UART, &waiting);
+        const size_t want = waiting < 1 ? 1 : waiting < sizeof(chunk) ? waiting : sizeof(chunk);
+        const int count = uart_read_bytes(WIRE_UART, chunk, want, portMAX_DELAY);
+        if (count > 0) {
+            xStreamBufferSend(wire, chunk, count, 0); /* what does not fit is lost, and the sender repeats the scene */
+        }
+    }
+}
+
+static void open_wire(void)
+{
+    const uart_config_t config = {
+        .baud_rate = WIRE_BAUD,
+        .data_bits = UART_DATA_8_BITS,
+        .stop_bits = UART_STOP_BITS_1,
+        .source_clk = UART_SCLK_DEFAULT,
+    };
+    wire = xStreamBufferCreateWithCaps(WIRE_STORE, 1, MALLOC_CAP_SPIRAM);
+    if (!wire || uart_driver_install(WIRE_UART, WIRE_RING, 0, 0, NULL, 0) != ESP_OK ||
+        uart_param_config(WIRE_UART, &config) != ESP_OK ||
+        uart_set_pin(WIRE_UART, WIRE_TX, WIRE_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK ||
+        uart_set_rx_full_threshold(WIRE_UART, WIRE_EARLY) != ESP_OK ||
+        gpio_pullup_en(WIRE_RX) != ESP_OK || /* nothing may be plugged in */
+        xTaskCreate(drain_wire, "drawing_wire", 3072, NULL, 10, NULL) != pdPASS) {
+        ESP_LOGE(tag, "No UART; only the USB relay works");
+        if (wire) {
+            vStreamBufferDeleteWithCaps(wire);
+            wire = NULL;
+        }
+    }
+}
+
+static int read_port(port_t port, uint8_t *chunk, size_t size, TickType_t wait)
+{
+    if (port == PORT_USB) {
+        return usb_serial_jtag_read_bytes(chunk, size, wait);
+    }
+    return wire ? (int)xStreamBufferReceive(wire, chunk, size, wait) : 0;
+}
+
+static void reply_to(port_t port, const char *reply, int size)
+{
+    if (port == PORT_WIRE) {
+        if (wire) {
+            uart_write_bytes(WIRE_UART, reply, size);
+        }
+    } else if (usb_serial_jtag_is_connected()) {
+        usb_serial_jtag_write_bytes(reply, size, pdMS_TO_TICKS(READ_MS));
+    }
+}
+
 static void send_shot(size_t offset)
 {
     char reply[SHOT_PART + 64];
@@ -226,18 +308,20 @@ static void send_shot(size_t offset)
     const int size = snprintf(reply, sizeof(reply), "\nsvgshot %u %u %" PRIu32 " %.*s\n", (unsigned)offset,
                               (unsigned)shot_length, shot_crc, (int)(left < SHOT_PART ? left : SHOT_PART),
                               drawing->shot + (left ? offset : 0));
-    usb_serial_jtag_write_bytes(reply, size, pdMS_TO_TICKS(READ_MS));
+    reply_to(peer, reply, size);
 }
 
 /* Returns true when the sender waits for a new picture. */
-static bool shot_line(size_t used)
+static bool shot_line(port_t port)
 {
     unsigned offset, at[4];
-    drawing->line[used < LINE_SIZE ? used : LINE_SIZE - 1] = '\0';
-    const int fields = sscanf(drawing->line, "{\"shot\":%u,\"at\":[%u,%u,%u,%u]}", &offset, at, at + 1, at + 2, at + 3);
+    input_t *const input = &drawing->input[port];
+    input->line[input->used < LINE_SIZE ? input->used : LINE_SIZE - 1] = '\0';
+    const int fields = sscanf(input->line, "{\"shot\":%u,\"at\":[%u,%u,%u,%u]}", &offset, at, at + 1, at + 2, at + 3);
     if (fields < 1 || atomic_load(&shot_wanted)) {
         return false;
     }
+    peer = port;
     if (offset) {
         send_shot(offset);
         return false;
@@ -258,18 +342,20 @@ static bool shot_line(size_t used)
     return true;
 }
 
-static void apply_line(size_t used, uint32_t *next, uint32_t *shown)
+static void apply_line(port_t port, uint32_t *next, uint32_t *shown)
 {
+    const char *const line = drawing->input[port].line;
+    const size_t used = drawing->input[port].used;
     static const char head[] = "{\"svg\":\"";
     const size_t skip = sizeof(head) - 1;
-    char *const end = memchr(drawing->line, '}', used);
-    if (used < skip || memcmp(drawing->line, head, skip) || !end || end - drawing->line < (int)skip + 1) {
+    const char *const end = memchr(line, '}', used);
+    if (used < skip || memcmp(line, head, skip) || !end || end - line < (int)skip + 1) {
         return;
     }
     size_t size = 0;
     ir_packet_header_t header;
-    if (mbedtls_base64_decode(drawing->packet, PACKET_SIZE, &size, (const unsigned char *)drawing->line + skip,
-                              end - drawing->line - 1 - skip) ||
+    if (mbedtls_base64_decode(drawing->packet, PACKET_SIZE, &size, (const unsigned char *)line + skip,
+                              end - line - 1 - skip) ||
         !svg_renderer_apply_packet(&drawing->renderer, drawing->packet, size)) {
         if (!rejected++ && size >= sizeof(header)) { /* one line per report: the log shares the port with the packets */
             memcpy(&header, drawing->packet, sizeof(header));
@@ -278,6 +364,7 @@ static void apply_line(size_t used, uint32_t *next, uint32_t *shown)
         }
         return;
     }
+    peer = port;
     memcpy(&header, drawing->packet, sizeof(header));
     if (header.pkt_type == IR_PKT_SCENE_FULL) {
         *next = header.crc32;
@@ -300,6 +387,7 @@ static void receive(void *context)
     (void)context;
     uint8_t chunk[256];
     uint32_t next = 0, shown = 0, told = 0;
+    open_wire();
     for (;;) {
         if (!atomic_load(&opened)) {
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -320,24 +408,35 @@ static void receive(void *context)
             notice = NULL;
             atomic_store(&dirty, true);
         }
-        size_t used = 0;
-        bool skipping = false, shot_waiting = false;
+        bool busy = false, shot_waiting = false;
+        for (port_t port = 0; port < PORTS; ++port) {
+            drawing->input[port].used = 0;
+            drawing->input[port].skipping = false;
+        }
         atomic_store(&playing, false);
         int64_t link_at = 0, report_at = esp_timer_get_time() + REPORT_US, active_at = esp_timer_get_time();
         while (atomic_load(&opened)) {
-            const int count = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(READ_MS));
-            for (int i = 0; i < count; ++i) {
-                if (chunk[i] == '\n') {
-                    if (!skipping) {
-                        apply_line(used, &next, &shown);
-                        shot_waiting |= shot_line(used);
+            const bool was_busy = busy;
+            const port_t waited = peer; /* a line may change it */
+            busy = false;
+            for (port_t port = 0; port < PORTS; ++port) {
+                const int count = read_port(port, chunk, sizeof(chunk),
+                                            port == waited && !was_busy ? pdMS_TO_TICKS(READ_MS) : 0);
+                input_t *const input = &drawing->input[port];
+                busy |= count > 0;
+                for (int i = 0; i < count; ++i) {
+                    if (chunk[i] == '\n') {
+                        if (!input->skipping) {
+                            apply_line(port, &next, &shown);
+                            shot_waiting |= shot_line(port);
+                        }
+                        input->used = 0;
+                        input->skipping = false;
+                    } else if (input->used == LINE_SIZE) {
+                        input->skipping = true;
+                    } else {
+                        input->line[input->used++] = (char)chunk[i];
                     }
-                    used = 0;
-                    skipping = false;
-                } else if (used == LINE_SIZE) {
-                    skipping = true;
-                } else {
-                    drawing->line[used++] = (char)chunk[i];
                 }
             }
             const int64_t now = esp_timer_get_time();
@@ -364,7 +463,8 @@ static void receive(void *context)
                 char reply[48];
                 const int size = snprintf(reply, sizeof(reply), "\nsvglink %" PRIu32 " %d %d\n", shown,
                                           P4_UI_WIDTH, P4_UI_HEIGHT);
-                usb_serial_jtag_write_bytes(reply, size, pdMS_TO_TICKS(READ_MS));
+                reply_to(PORT_USB, reply, size);
+                reply_to(PORT_WIRE, reply, size);
                 link_at = now + LINK_US;
                 told = shown;
             }
@@ -372,7 +472,7 @@ static void receive(void *context)
             if (tap >= 0) {
                 char reply[32];
                 const int size = snprintf(reply, sizeof(reply), "\nsvgtap %d %d\n", tap % P4_UI_WIDTH, tap / P4_UI_WIDTH);
-                usb_serial_jtag_write_bytes(reply, size, pdMS_TO_TICKS(READ_MS));
+                reply_to(peer, reply, size);
             }
             if (now >= report_at) {
                 const unsigned count_frames = atomic_exchange(&frames, 0), spent = atomic_exchange(&render_us, 0);
