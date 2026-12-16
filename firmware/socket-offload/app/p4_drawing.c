@@ -40,8 +40,7 @@
  * No coordinates are sent, so the sender does not depend on the size of this screen.
  * When the touched node was a link, the sender answers {"hit":<node>} before the next page:
  * the box of that node lights up for HIT_MS, and the next page waits until then.
- * A swipe is answered with {"turn":<1, -1, or 0 when the page did not change>,"page":<n>,"pages":<all>}:
- * an arrow on that side and "n / all" stay on top of the page for TURN_MS.
+ * A swipe shows an arrow on that side on top of the page for TURN_MS, without waiting for the sender.
  * {"shot":<offset>} asks for the picture on screen, as the base64 text of a JPEG.
  * Offset 0 takes a new one. {"shot":0,"at":[<ms>,<ms>,<ms>,<ms>]} makes one picture
  * of four moments, at those times after the scene appeared: each at half size, from
@@ -121,7 +120,7 @@ static _Atomic int flicked;     /* 1: next page, -1: previous, 0: none */
 static _Atomic int hit_node;    /* the link the sender took (0: none); lit until hit_until */
 static _Atomic uint32_t hit_until; /* ms */
 static _Atomic bool turn_on;    /* the page turn is shown on top until turn_until */
-static _Atomic int turn_dir, turn_page, turn_pages;
+static _Atomic int turn_dir;
 static _Atomic uint32_t turn_until; /* ms */
 
 static bool before(uint32_t until) /* now is before until, in ms */
@@ -129,21 +128,17 @@ static bool before(uint32_t until) /* now is before until, in ms */
     return (uint32_t)(esp_timer_get_time() / 1000) - until >= 0x80000000u;
 }
 
-/* An arrow on the side the page went to, and where it is now ("2 / 4"). */
+/* An arrow on the side of the swipe: forward on the right, back on the left. */
 static svg_rect_t draw_turn(mu_dc_t *dc)
 {
-    const int dir = atomic_load(&turn_dir), w = 220, h = 120, half = 36;
-    const int x = dir > 0 ? P4_UI_WIDTH - w - 16 : dir < 0 ? 16 : (P4_UI_WIDTH - w) / 2, y = (P4_UI_HEIGHT - h) / 2;
+    const int dir = atomic_load(&turn_dir), w = 120, h = 120, half = 36;
+    const int x = dir > 0 ? P4_UI_WIDTH - w - 16 : 16, y = (P4_UI_HEIGHT - h) / 2, cy = y + h / 2;
     const mu_area_t box = mu_rect(x, y, w, h);
     dc->clip = mu_rect(0, 0, P4_UI_WIDTH, P4_UI_HEIGHT);
     mu_fill_opa(dc, &box, MU_RGB(0x000000), 170);
-    char text[16];
-    snprintf(text, sizeof(text), "%d / %d", atomic_load(&turn_page), atomic_load(&turn_pages));
-    const int tw = mu_text_width(font, text), cy = y + h / 2;
-    const int tx = dir > 0 ? x + 20 : dir < 0 ? x + w - 20 - tw : x + (w - tw) / 2;
-    mu_draw_text(dc, tx, cy - mu_font_line_h(font) / 2, font, MU_RGB(0xffffff), text);
-    for (int r = -half; dir && r <= half; ++r) { /* a triangle pointing the way the page went */
-        const int len = half - abs(r), ax = dir > 0 ? x + w - 20 - half : x + 20;
+    const int ax = x + (w - half) / 2;
+    for (int r = -half; r <= half; ++r) { /* a triangle pointing the way of the swipe */
+        const int len = half - abs(r);
         const mu_area_t row = mu_rect(dir > 0 ? ax : ax + half - len, cy + r, len, 1);
         mu_fill(dc, &row, MU_RGB(0xffffff));
     }
@@ -435,20 +430,7 @@ static void apply_line(port_t port, uint32_t *next, uint32_t *shown)
 {
     const char *const line = drawing->input[port].line;
     const size_t used = drawing->input[port].used;
-    static const char head[] = "{\"svg\":\"", hit[] = "{\"hit\":", turn[] = "{\"turn\":";
-    if (used > sizeof(turn) - 1 && used < 64 && !memcmp(line, turn, sizeof(turn) - 1)) {
-        char text[64];
-        int dir, page, pages;
-        memcpy(text, line, used);
-        text[used] = '\0';
-        if (sscanf(text, "{\"turn\":%d,\"page\":%d,\"pages\":%d}", &dir, &page, &pages) == 3) {
-            atomic_store(&turn_dir, dir), atomic_store(&turn_page, page), atomic_store(&turn_pages, pages);
-            atomic_store(&turn_until, (uint32_t)(esp_timer_get_time() / 1000) + TURN_MS);
-            atomic_store(&turn_on, true);
-            atomic_store(&dirty, true);
-        }
-        return;
-    }
+    static const char head[] = "{\"svg\":\"", hit[] = "{\"hit\":";
     const size_t skip = sizeof(head) - 1;
     if (used > sizeof(hit) - 1 && memchr(line, '}', used) && !memcmp(line, hit, sizeof(hit) - 1)) {
         const int node = atoi(line + sizeof(hit) - 1);
@@ -698,6 +680,10 @@ bool p4_drawing_touch(int x, int y, bool pressed)
         if (down && swipe) {
             atomic_store(&flicked, dx < 0 ? 1 : -1);
             flicked_at = esp_timer_get_time();
+            atomic_store(&turn_dir, dx < 0 ? 1 : -1);
+            atomic_store(&turn_until, (uint32_t)(flicked_at / 1000) + TURN_MS);
+            atomic_store(&turn_on, true);
+            atomic_store(&dirty, true);
         } else if (down && tap && !mu_has_point(&back, at % P4_UI_WIDTH, at / P4_UI_WIDTH)) {
             atomic_store(&tapped, at);
         }
