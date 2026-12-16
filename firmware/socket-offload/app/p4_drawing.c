@@ -67,7 +67,8 @@ enum {
     FLICK_PX = 60,   /* a swipe sideways at least this long turns the page; a shorter touch taps */
     PICK_MARGIN = 12, /* a finger is wider than a thin line */
     PICK_MAX = 16,
-    HIT_MS = 180,     /* long enough to see the button was taken, short enough not to slow the page */
+    HIT_MS = 180,
+    FLICK_ECHO_US = 300000, /* a touch that starts this soon after a swipe is the swipe lifting off */     /* long enough to see the button was taken, short enough not to slow the page */
 #ifdef GUITION_SIGNAGE_BENCH
     IDLE_US = 1000000, /* dma_profile.py --signage-bench: play each page for a few seconds and log its speed */
 #else
@@ -598,6 +599,8 @@ bool p4_drawing_touch(int x, int y, bool pressed)
 {
     static bool down, hit;
     static int at, x0, y0, x1, y1;
+    static int64_t flicked_at; /* the panel reports a short touch where a swipe lifts off: not a tap */
+    static bool echo;
     static bool waking; /* this touch only ended the pictures */
     bool leave = false;
     if (pressed && !down) {
@@ -615,6 +618,7 @@ bool p4_drawing_touch(int x, int y, bool pressed)
         if (!down) {
             at = y * P4_UI_WIDTH + x;
             x0 = x, y0 = y;
+            echo = esp_timer_get_time() - flicked_at < FLICK_ECHO_US;
         }
         x1 = x, y1 = y;
         hit = (!down || hit) && mu_has_point(&back, x, y);
@@ -623,7 +627,8 @@ bool p4_drawing_touch(int x, int y, bool pressed)
         const int dx = x1 - x0, dy = y1 - y0;
         if (down && abs(dx) >= FLICK_PX && abs(dx) > 2 * abs(dy)) {
             atomic_store(&flicked, dx < 0 ? 1 : -1);
-        } else if (down && abs(dx) < FLICK_PX && abs(dy) < FLICK_PX && !mu_has_point(&back, at % P4_UI_WIDTH, at / P4_UI_WIDTH)) {
+            flicked_at = esp_timer_get_time();
+        } else if (down && !echo && abs(dx) < FLICK_PX && abs(dy) < FLICK_PX && !mu_has_point(&back, at % P4_UI_WIDTH, at / P4_UI_WIDTH)) {
             atomic_store(&tapped, at);
         }
     }
