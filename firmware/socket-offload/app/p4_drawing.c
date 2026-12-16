@@ -3,6 +3,7 @@
 #include <inttypes.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -33,7 +34,13 @@
  * "svglink <id> <width> <height>", where id is the CRC32 of the scene on screen
  * (0 for none) and the size is that of the screen in pixels. The sender repeats
  * the scene if the id differs.
- * "svgtap <x> <y>" tells where a finger tapped; the sender turns pages with it.
+ * A tap sends "svgpick <id> <node>...": the scene on screen and the nodes whose box holds
+ * the finger (svg_renderer_pick, a little wider than drawn). The sender knows which of them
+ * are links. A sideways swipe sends "svgflick <1 or -1>": 1 for the next page (finger to the left).
+ * No coordinates are sent, so the sender does not depend on the size of this screen.
+ * When the touched node was a link, the sender answers {"hit":<node>} before the next page:
+ * the box of that node lights up for HIT_MS, and the next page waits until then.
+ * A swipe shows an arrow on that side on top of the page for TURN_MS, without waiting for the sender.
  * {"shot":<offset>} asks for the picture on screen, as the base64 text of a JPEG.
  * Offset 0 takes a new one. {"shot":0,"at":[<ms>,<ms>,<ms>,<ms>]} makes one picture
  * of four moments, at those times after the scene appeared: each at half size, from
@@ -58,6 +65,12 @@ enum {
     WIRE_STORE = 128 * 1024,   /* the wire cannot wait while a heavy scene is drawn: a whole scene fits */
     LINK_US = 1000000,
     REPORT_US = 5000000,
+    FLICK_PX = 60,   /* a swipe sideways at least this long turns the page; a shorter touch taps */
+    PICK_MARGIN = 12, /* a finger is wider than a thin line */
+    PICK_MAX = 16,
+    HIT_MS = 180,
+    TURN_MS = 700,
+    FLICK_ECHO_US = 300000, /* a touch that starts this soon after a swipe is the swipe lifting off */     /* long enough to see the button was taken, short enough not to slow the page */
 #ifdef GUITION_SIGNAGE_BENCH
     IDLE_US = 1000000, /* dma_profile.py --signage-bench: play each page for a few seconds and log its speed */
 #else
@@ -103,6 +116,34 @@ static _Atomic unsigned frames, render_us;
 static _Atomic bool playing;    /* p4_signage.c draws */
 static _Atomic bool wake;       /* a touch, or a new scene */
 static _Atomic int tapped = -1; /* y * width + x, or -1 */
+static _Atomic int flicked;     /* 1: next page, -1: previous, 0: none */
+static _Atomic int hit_node;    /* the link the sender took (0: none); lit until hit_until */
+static _Atomic uint32_t hit_until; /* ms */
+static _Atomic bool turn_on;    /* the page turn is shown on top until turn_until */
+static _Atomic int turn_dir;
+static _Atomic uint32_t turn_until; /* ms */
+
+static bool before(uint32_t until) /* now is before until, in ms */
+{
+    return (uint32_t)(esp_timer_get_time() / 1000) - until >= 0x80000000u;
+}
+
+/* An arrow on the side of the swipe: forward on the right, back on the left. */
+static svg_rect_t draw_turn(mu_dc_t *dc)
+{
+    const int dir = atomic_load(&turn_dir), w = 120, h = 120, half = 36;
+    const int x = dir > 0 ? P4_UI_WIDTH - w - 16 : 16, y = (P4_UI_HEIGHT - h) / 2, cy = y + h / 2;
+    const mu_area_t box = mu_rect(x, y, w, h);
+    dc->clip = mu_rect(0, 0, P4_UI_WIDTH, P4_UI_HEIGHT);
+    mu_fill_opa(dc, &box, MU_RGB(0x000000), 170);
+    const int ax = x + (w - half) / 2;
+    for (int r = -half; r <= half; ++r) { /* a triangle pointing the way of the swipe */
+        const int len = half - abs(r);
+        const mu_area_t row = mu_rect(dir > 0 ? ax : ax + half - len, cy + r, len, 1);
+        mu_fill(dc, &row, MU_RGB(0xffffff));
+    }
+    return (svg_rect_t){ (uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h };
+}
 
 static void take_lock(void *arg)
 {
@@ -131,6 +172,40 @@ static svg_rect_t draw_changes(uint16_t *pixels)
         atomic_fetch_add(&frames, 1);
         return changed; /* without the button: a touch brings it back */
     }
+    static int lit; /* the node lit in pixels */
+    const int node = atomic_load(&hit_node);
+    if (node && drawing && !play) {
+        if (before(atomic_load(&hit_until))) { /* still lit */
+            if (lit == node) {
+                return (svg_rect_t){ 0 };
+            }
+            lit = node;
+            const svg_node_bbox_t b = drawing->renderer.cur_node_bbox[node];
+            if (!b.valid) {
+                return (svg_rect_t){ 0 };
+            }
+            const int x = b.x0 - 6 < 0 ? 0 : b.x0 - 6, y = b.y0 - 6 < 0 ? 0 : b.y0 - 6;
+            const int x1 = b.x1 + 6 > P4_UI_WIDTH ? P4_UI_WIDTH : b.x1 + 6, y1 = b.y1 + 6 > P4_UI_HEIGHT ? P4_UI_HEIGHT : b.y1 + 6;
+            const mu_area_t box = mu_rect(x, y, x1 - x, y1 - y);
+            mu_fill_opa(&dc, &box, MU_RGB(0xffffff), 90);
+            const mu_area_t edges[4] = { mu_rect(x, y, x1 - x, 5), mu_rect(x, y1 - 5, x1 - x, 5), mu_rect(x, y, 5, y1 - y),
+                                         mu_rect(x1 - 5, y, 5, y1 - y) };
+            for (int i = 0; i < 4; ++i) {
+                mu_fill(&dc, &edges[i], MU_RGB(0xffffff));
+            }
+            return (svg_rect_t){ (uint16_t)x, (uint16_t)y, (uint16_t)(x1 - x), (uint16_t)(y1 - y) };
+        }
+        atomic_compare_exchange_strong(&hit_node, &(int){ node }, 0);
+        repaint = lit != 0; /* the light is in pixels */
+        lit = 0;
+    }
+    static bool turn_shown; /* the page turn is in pixels */
+    const bool turn = atomic_load(&turn_on) && !play && before(atomic_load(&turn_until));
+    if (turn_shown && !turn) {
+        atomic_store(&turn_on, false);
+        repaint = true;
+    }
+    turn_shown = false;
     if (drawing && (fresh || repaint)) {
         svg_renderer_invalidate(&drawing->renderer); /* something else was in pixels */
     }
@@ -148,6 +223,15 @@ static svg_rect_t draw_changes(uint16_t *pixels)
         const char *text = notice ? notice : "Waiting for a drawing from StackChan...";
         mu_fill(&dc, &area, MU_RGB(0x101a2a));
         mu_draw_text(&dc, (P4_UI_WIDTH - mu_text_width(font, text)) / 2, 220, font, MU_RGB(0xdfeaf7), text);
+    }
+    if (turn) {
+        const svg_rect_t t = draw_turn(&dc);
+        const int x0 = changed.w ? (changed.x < t.x ? changed.x : t.x) : t.x, y0 = changed.h ? (changed.y < t.y ? changed.y : t.y) : t.y;
+        const int x1 = changed.w && changed.x + changed.w > t.x + t.w ? changed.x + changed.w : t.x + t.w;
+        const int y1 = changed.h && changed.y + changed.h > t.y + t.h ? changed.y + changed.h : t.y + t.h;
+        changed = (svg_rect_t){ (uint16_t)x0, (uint16_t)y0, (uint16_t)(x1 - x0), (uint16_t)(y1 - y0) };
+        dc.clip = mu_rect(changed.x, changed.y, changed.w, changed.h);
+        turn_shown = true;
     }
     if (changed.w && changed.h) {
         p4_launcher_draw_back(&dc, back);
@@ -346,8 +430,17 @@ static void apply_line(port_t port, uint32_t *next, uint32_t *shown)
 {
     const char *const line = drawing->input[port].line;
     const size_t used = drawing->input[port].used;
-    static const char head[] = "{\"svg\":\"";
+    static const char head[] = "{\"svg\":\"", hit[] = "{\"hit\":";
     const size_t skip = sizeof(head) - 1;
+    if (used > sizeof(hit) - 1 && memchr(line, '}', used) && !memcmp(line, hit, sizeof(hit) - 1)) {
+        const int node = atoi(line + sizeof(hit) - 1);
+        if (node > 0 && node < IR_MAX_NODES) {
+            atomic_store(&hit_until, (uint32_t)(esp_timer_get_time() / 1000) + HIT_MS);
+            atomic_store(&hit_node, node);
+            atomic_store(&dirty, true);
+        }
+        return;
+    }
     const char *const end = memchr(line, '}', used);
     if (used < skip || memcmp(line, head, skip) || !end || end - line < (int)skip + 1) {
         return;
@@ -449,6 +542,10 @@ static void receive(void *context)
                 active_at = now; /* without pictures, try again later */
                 atomic_store(&playing, p4_signage_start());
             }
+            if ((atomic_load(&hit_node) && !before(atomic_load(&hit_until))) ||
+                (atomic_load(&turn_on) && !before(atomic_load(&turn_until)))) {
+                atomic_store(&dirty, true); /* the light or the page turn is over: draw what is under it */
+            }
             if ((atomic_load(&dirty) || atomic_load(&playing)) && !atomic_exchange(&queued, true)) {
                 panel_ui_update(update);
             }
@@ -468,11 +565,23 @@ static void receive(void *context)
                 link_at = now + LINK_US;
                 told = shown;
             }
-            const int tap = atomic_exchange(&tapped, -1);
-            if (tap >= 0) {
-                char reply[32];
-                const int size = snprintf(reply, sizeof(reply), "\nsvgtap %d %d\n", tap % P4_UI_WIDTH, tap / P4_UI_WIDTH);
+            const int tap = atomic_exchange(&tapped, -1), flick = atomic_exchange(&flicked, 0);
+            if (tap >= 0 && shown) {
+                uint16_t ids[PICK_MAX];
+                take_lock(lock);
+                size_t count = svg_renderer_pick(&drawing->renderer, tap % P4_UI_WIDTH, tap / P4_UI_WIDTH, PICK_MARGIN, ids, PICK_MAX);
+                give_lock(lock);
+                char reply[32 + PICK_MAX * 6];
+                int size = snprintf(reply, sizeof(reply), "\nsvgpick %" PRIu32, shown);
+                for (size_t i = 0; i < count && i < PICK_MAX; i++) {
+                    size += snprintf(reply + size, sizeof(reply) - size, " %u", (unsigned)ids[i]);
+                }
+                size += snprintf(reply + size, sizeof(reply) - size, "\n");
                 reply_to(peer, reply, size);
+            }
+            if (flick) {
+                char reply[24];
+                reply_to(peer, reply, snprintf(reply, sizeof(reply), "\nsvgflick %d\n", flick));
             }
             if (now >= report_at) {
                 const unsigned count_frames = atomic_exchange(&frames, 0), spent = atomic_exchange(&render_us, 0);
@@ -533,7 +642,10 @@ void p4_drawing_close(void)
 bool p4_drawing_touch(int x, int y, bool pressed)
 {
     static bool down, hit;
-    static int at;
+    static int at, x0, y0, x1, y1;
+    static int64_t flicked_at; /* the panel reports a short touch where a swipe lifts off: not a tap */
+    static bool echo;
+    static int64_t pressed_at;
     static bool waking; /* this touch only ended the pictures */
     bool leave = false;
     if (pressed && !down) {
@@ -550,11 +662,29 @@ bool p4_drawing_touch(int x, int y, bool pressed)
     if (pressed) {
         if (!down) {
             at = y * P4_UI_WIDTH + x;
+            x0 = x, y0 = y;
+            echo = esp_timer_get_time() - flicked_at < FLICK_ECHO_US;
+            pressed_at = esp_timer_get_time();
         }
+        x1 = x, y1 = y;
         hit = (!down || hit) && mu_has_point(&back, x, y);
     } else {
         leave = down && hit;
-        if (down && !mu_has_point(&back, at % P4_UI_WIDTH, at / P4_UI_WIDTH)) {
+        const int dx = x1 - x0, dy = y1 - y0;
+        const bool swipe = abs(dx) >= FLICK_PX && abs(dx) > 2 * abs(dy);
+        const bool tap = !swipe && !echo && abs(dx) < FLICK_PX && abs(dy) < FLICK_PX;
+        if (down) {
+            ESP_LOGI(tag, "touch: moved %d,%d in %d ms: %s", dx, dy, (int)((esp_timer_get_time() - pressed_at) / 1000),
+                     swipe ? "swipe" : tap ? "tap" : echo ? "after a swipe, ignored" : "ignored");
+        }
+        if (down && swipe) {
+            atomic_store(&flicked, dx < 0 ? 1 : -1);
+            flicked_at = esp_timer_get_time();
+            atomic_store(&turn_dir, dx < 0 ? 1 : -1);
+            atomic_store(&turn_until, (uint32_t)(flicked_at / 1000) + TURN_MS);
+            atomic_store(&turn_on, true);
+            atomic_store(&dirty, true);
+        } else if (down && tap && !mu_has_point(&back, at % P4_UI_WIDTH, at / P4_UI_WIDTH)) {
             atomic_store(&tapped, at);
         }
     }
