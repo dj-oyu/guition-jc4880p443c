@@ -601,6 +601,7 @@ bool p4_drawing_touch(int x, int y, bool pressed)
     static int at, x0, y0, x1, y1;
     static int64_t flicked_at; /* the panel reports a short touch where a swipe lifts off: not a tap */
     static bool echo;
+    static int64_t pressed_at;
     static bool waking; /* this touch only ended the pictures */
     bool leave = false;
     if (pressed && !down) {
@@ -619,16 +620,23 @@ bool p4_drawing_touch(int x, int y, bool pressed)
             at = y * P4_UI_WIDTH + x;
             x0 = x, y0 = y;
             echo = esp_timer_get_time() - flicked_at < FLICK_ECHO_US;
+            pressed_at = esp_timer_get_time();
         }
         x1 = x, y1 = y;
         hit = (!down || hit) && mu_has_point(&back, x, y);
     } else {
         leave = down && hit;
         const int dx = x1 - x0, dy = y1 - y0;
-        if (down && abs(dx) >= FLICK_PX && abs(dx) > 2 * abs(dy)) {
+        const bool swipe = abs(dx) >= FLICK_PX && abs(dx) > 2 * abs(dy);
+        const bool tap = !swipe && !echo && abs(dx) < FLICK_PX && abs(dy) < FLICK_PX;
+        if (down) {
+            ESP_LOGI(tag, "touch: moved %d,%d in %d ms: %s", dx, dy, (int)((esp_timer_get_time() - pressed_at) / 1000),
+                     swipe ? "swipe" : tap ? "tap" : echo ? "after a swipe, ignored" : "ignored");
+        }
+        if (down && swipe) {
             atomic_store(&flicked, dx < 0 ? 1 : -1);
             flicked_at = esp_timer_get_time();
-        } else if (down && !echo && abs(dx) < FLICK_PX && abs(dy) < FLICK_PX && !mu_has_point(&back, at % P4_UI_WIDTH, at / P4_UI_WIDTH)) {
+        } else if (down && tap && !mu_has_point(&back, at % P4_UI_WIDTH, at / P4_UI_WIDTH)) {
             atomic_store(&tapped, at);
         }
     }
