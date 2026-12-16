@@ -3,6 +3,7 @@
 #include <inttypes.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -33,7 +34,10 @@
  * "svglink <id> <width> <height>", where id is the CRC32 of the scene on screen
  * (0 for none) and the size is that of the screen in pixels. The sender repeats
  * the scene if the id differs.
- * "svgtap <x> <y>" tells where a finger tapped; the sender turns pages with it.
+ * A tap sends "svgpick <id> <node>...": the scene on screen and the nodes whose box holds
+ * the finger (svg_renderer_pick, a little wider than drawn). The sender knows which of them
+ * are links. A sideways swipe sends "svgflick <1 or -1>": 1 for the next page (finger to the left).
+ * No coordinates are sent, so the sender does not depend on the size of this screen.
  * {"shot":<offset>} asks for the picture on screen, as the base64 text of a JPEG.
  * Offset 0 takes a new one. {"shot":0,"at":[<ms>,<ms>,<ms>,<ms>]} makes one picture
  * of four moments, at those times after the scene appeared: each at half size, from
@@ -58,6 +62,9 @@ enum {
     WIRE_STORE = 128 * 1024,   /* the wire cannot wait while a heavy scene is drawn: a whole scene fits */
     LINK_US = 1000000,
     REPORT_US = 5000000,
+    FLICK_PX = 60,   /* a swipe sideways at least this long turns the page; a shorter touch taps */
+    PICK_MARGIN = 12, /* a finger is wider than a thin line */
+    PICK_MAX = 16,
 #ifdef GUITION_SIGNAGE_BENCH
     IDLE_US = 1000000, /* dma_profile.py --signage-bench: play each page for a few seconds and log its speed */
 #else
@@ -103,6 +110,7 @@ static _Atomic unsigned frames, render_us;
 static _Atomic bool playing;    /* p4_signage.c draws */
 static _Atomic bool wake;       /* a touch, or a new scene */
 static _Atomic int tapped = -1; /* y * width + x, or -1 */
+static _Atomic int flicked;     /* 1: next page, -1: previous, 0: none */
 
 static void take_lock(void *arg)
 {
@@ -468,11 +476,23 @@ static void receive(void *context)
                 link_at = now + LINK_US;
                 told = shown;
             }
-            const int tap = atomic_exchange(&tapped, -1);
-            if (tap >= 0) {
-                char reply[32];
-                const int size = snprintf(reply, sizeof(reply), "\nsvgtap %d %d\n", tap % P4_UI_WIDTH, tap / P4_UI_WIDTH);
+            const int tap = atomic_exchange(&tapped, -1), flick = atomic_exchange(&flicked, 0);
+            if (tap >= 0 && shown) {
+                uint16_t ids[PICK_MAX];
+                take_lock(lock);
+                size_t count = svg_renderer_pick(&drawing->renderer, tap % P4_UI_WIDTH, tap / P4_UI_WIDTH, PICK_MARGIN, ids, PICK_MAX);
+                give_lock(lock);
+                char reply[32 + PICK_MAX * 6];
+                int size = snprintf(reply, sizeof(reply), "\nsvgpick %" PRIu32, shown);
+                for (size_t i = 0; i < count && i < PICK_MAX; i++) {
+                    size += snprintf(reply + size, sizeof(reply) - size, " %u", (unsigned)ids[i]);
+                }
+                size += snprintf(reply + size, sizeof(reply) - size, "\n");
                 reply_to(peer, reply, size);
+            }
+            if (flick) {
+                char reply[24];
+                reply_to(peer, reply, snprintf(reply, sizeof(reply), "\nsvgflick %d\n", flick));
             }
             if (now >= report_at) {
                 const unsigned count_frames = atomic_exchange(&frames, 0), spent = atomic_exchange(&render_us, 0);
@@ -533,7 +553,7 @@ void p4_drawing_close(void)
 bool p4_drawing_touch(int x, int y, bool pressed)
 {
     static bool down, hit;
-    static int at;
+    static int at, x0, y0, x1, y1;
     static bool waking; /* this touch only ended the pictures */
     bool leave = false;
     if (pressed && !down) {
@@ -550,11 +570,16 @@ bool p4_drawing_touch(int x, int y, bool pressed)
     if (pressed) {
         if (!down) {
             at = y * P4_UI_WIDTH + x;
+            x0 = x, y0 = y;
         }
+        x1 = x, y1 = y;
         hit = (!down || hit) && mu_has_point(&back, x, y);
     } else {
         leave = down && hit;
-        if (down && !mu_has_point(&back, at % P4_UI_WIDTH, at / P4_UI_WIDTH)) {
+        const int dx = x1 - x0, dy = y1 - y0;
+        if (down && abs(dx) >= FLICK_PX && abs(dx) > 2 * abs(dy)) {
+            atomic_store(&flicked, dx < 0 ? 1 : -1);
+        } else if (down && abs(dx) < FLICK_PX && abs(dy) < FLICK_PX && !mu_has_point(&back, at % P4_UI_WIDTH, at / P4_UI_WIDTH)) {
             atomic_store(&tapped, at);
         }
     }
