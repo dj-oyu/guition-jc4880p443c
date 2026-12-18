@@ -67,13 +67,8 @@ static void help(void *context)
 
 static svg_render_scratch_t *allocate(void)
 {
-    /* Internal memory is faster, but the other screens need some too. */
-    const size_t size = sizeof(svg_render_scratch_t), keep = 80 * 1024;
-    const bool internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) > size + keep;
-    svg_render_scratch_t *memory = internal ? heap_caps_calloc(1, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) : NULL;
-    ESP_LOGI(tag, "scratch %u bytes, %s; %u internal bytes left", (unsigned)size,
-             memory ? "internal" : "PSRAM", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-    return memory ? memory : heap_caps_calloc(1, size, MALLOC_CAP_SPIRAM);
+    /* The L2 cache has the internal memory that this would need (see sdkconfig.defaults). */
+    return heap_caps_calloc(1, sizeof(svg_render_scratch_t), MALLOC_CAP_SPIRAM);
 }
 
 static bool two_cores(void)
