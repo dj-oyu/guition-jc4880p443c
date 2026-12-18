@@ -35,7 +35,7 @@
  * bytes, so a damaged one is dropped and the next one starts clean. A packet of type
  * PACKET_COMMAND holds one of the texts in braces below; the others go to the renderer.
  * The P4 answers in lines of text. Once a second it sends
- * "svglink <id> <width> <height>", where id is the CRC32 of the scene on screen
+ * "svglink <id> <width> <height> music" ("music": it can play songs), where id is the CRC32 of the scene on screen
  * (0 for none) and the size is that of the screen in pixels. The sender repeats
  * the scene if the id differs.
  * A tap sends "svgpick <id> <node>...": the scene on screen and the nodes whose box holds
@@ -591,7 +591,7 @@ static void receive(void *context)
             }
             if (now >= link_at || shown != told) {
                 char reply[48];
-                const int size = snprintf(reply, sizeof(reply), "\nsvglink %" PRIu32 " %d %d\n", shown,
+                const int size = snprintf(reply, sizeof(reply), "\nsvglink %" PRIu32 " %d %d music\n", shown,
                                           P4_UI_WIDTH, P4_UI_HEIGHT);
                 reply_to(PORT_USB, reply, size);
                 reply_to(PORT_WIRE, reply, size);
