@@ -1,0 +1,3 @@
+dependencies:
+  # Opus decoder for p4_music.c (a library for Espressif chips only)
+  espressif/esp_audio_codec: "2.7.0"

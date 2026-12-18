@@ -1,6 +1,6 @@
 # Runs idf.py on firmware/ with the ESP-IDF 5.5.4 checkout in work/. Without it, uses the activated ESP-IDF.
 #   tools/idf.ps1                         build
-#   tools/idf.ps1 -p COM5 flash monitor
+#   tools/idf.ps1 --port COM5 flash monitor
 #   tools/idf.ps1 -SignageBench build     play each signage page for a few seconds and log its speed
 param(
     [switch]$SignageBench,

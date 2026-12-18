@@ -22,6 +22,7 @@
 #include "freertos/task.h"
 #include "ir_framing.h"
 #include "mbedtls/base64.h"
+#include "p4_music.h"
 #include "p4_panel.h"
 #include "p4_signage.h"
 #include "p4_svg_draw.h"
@@ -50,11 +51,19 @@
  * the top left. The answer is "svgshot <offset> <length> <crc32> <text>",
  * where length and crc32 are of the whole text (length 0: no picture), and the
  * sender asks again from where that part ends.
+ * A packet of type PACKET_MUSIC holds a part of a song for the speaker (p4_music.c): the number of
+ * the song and the offset of the part in it (two little-endian uint32), then the bytes. The song is
+ * Opus, 48 kHz mono, each packet after its length (little-endian uint16). Another number at offset 0
+ * replaces the song, 0 only ends it, and a part without bytes marks the end of the song. Every
+ * second, and more often while parts arrive, the P4 sends "svgmusic <song> <bytes> <state> <ms>":
+ * how much it has without a gap (the sender goes on from there when that stops growing), 0 waiting
+ * for bytes, 1 playing, or 2 over, and how far it has played. {"volume":<0 to 100>} sets the volume.
  * After IDLE_US without a new scene or a touch, the pictures of p4_signage.c play
  * until either comes. */
 enum {
     PACKET_SIZE = IR_MAX_BUFFER_BYTES + sizeof(ir_packet_header_t),
     PACKET_COMMAND = 0x40, /* beside ir_packet_type_t; the same number is in StackChan's drawing.h */
+    PACKET_MUSIC = 0x41,
     COMMAND_SIZE = 64,     /* with its NUL */
     FRAME_SIZE = PACKET_SIZE + PACKET_SIZE / 254 + 1, /* COBS without the zero at its end */
     RX_SIZE = 16384, /* a fifth of a second of a busy scene */
@@ -434,6 +443,10 @@ static bool take_command(port_t port, const char *text)
         }
         return false;
     }
+    if (sscanf(text, "{\"volume\":%u}", &offset) == 1) {
+        p4_music_set_volume(offset);
+        return false;
+    }
     const int fields = sscanf(text, "{\"shot\":%u,\"at\":[%u,%u,%u,%u]}", &offset, at, at + 1, at + 2, at + 3);
     if (fields < 1 || atomic_load(&shot_wanted)) {
         return false;
@@ -474,6 +487,10 @@ static bool apply_frame(port_t port, uint32_t *next, uint32_t *shown)
         char command[COMMAND_SIZE] = { 0 };
         memcpy(command, text, header.payload_len);
         return take_command(port, command);
+    }
+    if (header.pkt_type == PACKET_MUSIC && ir_packet_validate(drawing->packet, size, &header, &text)) {
+        p4_music_take(text, header.payload_len);
+        return false;
     }
     if (!svg_renderer_apply_packet(&drawing->renderer, drawing->packet, size)) {
         if (!rejected++) { /* one line per report: the log shares the port with the packets */
@@ -580,6 +597,12 @@ static void receive(void *context)
                 reply_to(PORT_WIRE, reply, size);
                 link_at = now + LINK_US;
                 told = shown;
+            }
+            char music[P4_MUSIC_LINE];
+            const int music_size = p4_music_report(music);
+            if (music_size) {
+                reply_to(PORT_USB, music, music_size);
+                reply_to(PORT_WIRE, music, music_size);
             }
             const int tap = atomic_exchange(&tapped, -1), flick = atomic_exchange(&flicked, 0);
             if (tap >= 0 && shown) {

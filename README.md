@@ -1,9 +1,9 @@
 # GUITION JC4880P443C_I_W: a drawing display for StackChan
 
 Firmware that makes the GUITION JC4880P443C_I_W touchscreen board a second
-display for StackChan. StackChan compiles an SVG and moves its parts. The
+display and speaker for StackChan. StackChan compiles an SVG and moves its parts. The
 board's ESP32-P4 receives the binary scene over a wire, renders it at 800 × 480,
-and reports touches back.
+and reports touches back. Songs come over the same wire.
 
 The ESP32-C6 on the board is not used, so there is no Wi-Fi. The camera viewer,
 tailnet, RSS reader, and Agent that needed it were removed. They remain in the
@@ -41,10 +41,24 @@ StackChan's `firmware/agent/svg_bridge.py <StackChan port> --to <P4 port>`.
 The packets are described at the top of
 [`p4_drawing.c`](firmware/main/p4_drawing.c).
 
+## Music
+
+The P4 plays a song on a speaker at CN1, through the board's ES8311 codec and amplifier.
+The song is Opus, 48 kHz mono, and is kept whole in PSRAM (4 MB, over 5 minutes at 100 kbit/s).
+Sound starts after the first 16 KB, so it does not wait for the rest. Drawing goes on meanwhile.
+Sleep ends the song. The sender sets the volume (0 to 100, 60 at startup).
+
+[`tools/send_music.py`](tools/send_music.py) sends a song from a PC over the P4's USB serial
+port, for tests:
+
+```powershell
+python tools/send_music.py COM5 song.ogg --volume 40
+```
+
 ## Build
 
-`firmware/` is an ordinary ESP-IDF 5.5.4 project for the ESP32-P4 rev 3.x, with no
-downloaded components. With ESP-IDF activated:
+`firmware/` is an ordinary ESP-IDF 5.5.4 project for the ESP32-P4 rev 3.x. The first build
+downloads one component, Espressif's `esp_audio_codec`, for its Opus decoder. With ESP-IDF activated:
 
 ```text
 cd firmware
@@ -57,7 +71,7 @@ and its tools in `work/idf-tools`. Without arguments it builds:
 
 ```powershell
 ./tools/idf.ps1
-./tools/idf.ps1 -p COM5 flash monitor
+./tools/idf.ps1 --port COM5 flash monitor
 ```
 
 Flashing writes the bootloader, partition table, and app. The signage pictures in
@@ -83,6 +97,7 @@ vector code against the C code.
 | --- | --- |
 | `firmware/main/p4_drawing.c` | Packets from StackChan, touches, page turns, screenshots |
 | `firmware/main/p4_svg_draw.c` | Rendering the changed areas with both cores |
+| `firmware/main/p4_music.c` | Songs from StackChan: buffer, Opus decoder, codec, amplifier |
 | `firmware/main/p4_signage.c` | Pictures shown while StackChan is quiet |
 | `firmware/main/p4_ui.c`, `p4_settings.c`, `p4_standby.c` | Touch loop, settings, sleep |
 | `firmware/main/p4_panel.c`, `p4_touch.c`, `p4_touch_lp*.c` | ST7701 panel, GT911 touch, touch in deep sleep |
@@ -97,4 +112,5 @@ Third-party material retains its original license. This includes the
 [MIT-licensed mu renderer](firmware/components/mu_render/LICENSE), the
 [MIT-licensed SVG renderer](firmware/components/svg_renderer/LICENSE), and the
 [bundled font under the SIL Open Font License 1.1](firmware/components/mu_render/assets/OFL.txt).
-The panel's register sequence comes from GUITION's CC0-1.0 sample.
+The panel's register sequence comes from GUITION's CC0-1.0 sample. The downloaded `esp_audio_codec`
+is a binary library under Espressif's own license, for Espressif chips only.
