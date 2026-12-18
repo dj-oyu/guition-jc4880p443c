@@ -197,7 +197,11 @@ static svg_rect_t draw_changes(uint16_t *pixels)
             }
             const int x = b.x0 - 6 < 0 ? 0 : b.x0 - 6, y = b.y0 - 6 < 0 ? 0 : b.y0 - 6;
             const int x1 = b.x1 + 6 > P4_UI_WIDTH ? P4_UI_WIDTH : b.x1 + 6, y1 = b.y1 + 6 > P4_UI_HEIGHT ? P4_UI_HEIGHT : b.y1 + 6;
+            if (x1 <= x || y1 <= y) { /* off the screen */
+                return (svg_rect_t){ 0 };
+            }
             const mu_area_t box = mu_rect(x, y, x1 - x, y1 - y);
+            panel_ui_wait_rows(y, y1 - y);
             mu_fill_opa(&dc, &box, MU_RGB(0xffffff), 90);
             const mu_area_t edges[4] = { mu_rect(x, y, x1 - x, 5), mu_rect(x, y1 - 5, x1 - x, 5), mu_rect(x, y, 5, y1 - y),
                                          mu_rect(x1 - 5, y, 5, y1 - y) };
@@ -225,6 +229,7 @@ static svg_rect_t draw_changes(uint16_t *pixels)
         drawing->renderer.framebuffer = pixels;
         drawn = p4_svg_draw_changes(&drawing->renderer, &changed);
     }
+    panel_ui_wait_rows(0, P4_UI_HEIGHT); /* the rest is drawn anywhere */
     if (drawn) {
         atomic_fetch_add(&render_us, (unsigned)(esp_timer_get_time() - start));
         atomic_fetch_add(&frames, 1);
