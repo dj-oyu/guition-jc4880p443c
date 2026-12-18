@@ -10,5 +10,5 @@ from tables, rounding without library calls, and vector code for a color with a
 coverage per pixel. Upstream has these since pull request 84, in a version that
 takes 40 KB less memory and has not run on this board.
 
-The crash fix of upstream pull request 85 (a path cut by a filter or a mask in a
-damaged scene) is in here too.
+The crash fixes of upstream pull request 85 (a path cut by a filter or a mask in a
+damaged scene) and of 86 (a view box that changes between filters) are in here too.
