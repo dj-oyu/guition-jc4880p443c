@@ -68,7 +68,8 @@ static void help(void *context)
 static svg_render_scratch_t *allocate(void)
 {
     /* The L2 cache has the internal memory that this would need (see sdkconfig.defaults). */
-    return heap_caps_calloc(1, sizeof(svg_render_scratch_t), MALLOC_CAP_SPIRAM);
+    /* On a 16 byte boundary, so that the rows inside it are where the vector code can read them. */
+    return heap_caps_aligned_calloc(16, 1, sizeof(svg_render_scratch_t), MALLOC_CAP_SPIRAM);
 }
 
 static bool two_cores(void)
