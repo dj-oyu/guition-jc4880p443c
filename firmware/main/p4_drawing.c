@@ -20,6 +20,7 @@
 #include "freertos/semphr.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
+#include "ir_framing.h"
 #include "mbedtls/base64.h"
 #include "p4_panel.h"
 #include "p4_signage.h"
@@ -29,7 +30,10 @@
 /* StackChan is either wired to JP1 (2 Mbit/s, 3.3 V: pin 14 sends, pin 12 receives,
  * pin 16 is ground) or relayed by a PC over USB. Both are read; taps and pictures go
  * to the one that sent the last packet.
- * One packet per line, {"svg":"<base64>"}. Once a second the P4 answers
+ * Both carry the same bytes: packets of ir_spec.h, each in COBS (ir_framing.h) between zero
+ * bytes, so a damaged one is dropped and the next one starts clean. A packet of type
+ * PACKET_COMMAND holds one of the texts in braces below; the others go to the renderer.
+ * The P4 answers in lines of text. Once a second it sends
  * "svglink <id> <width> <height>", where id is the CRC32 of the scene on screen
  * (0 for none) and the size is that of the screen in pixels. The sender repeats
  * the scene if the id differs.
@@ -50,7 +54,9 @@
  * until either comes. */
 enum {
     PACKET_SIZE = IR_MAX_BUFFER_BYTES + sizeof(ir_packet_header_t),
-    LINE_SIZE = (PACKET_SIZE + 2) / 3 * 4 + 32,
+    PACKET_COMMAND = 0x40, /* beside ir_packet_type_t; the same number is in StackChan's drawing.h */
+    COMMAND_SIZE = 64,     /* with its NUL */
+    FRAME_SIZE = PACKET_SIZE + PACKET_SIZE / 254 + 1, /* COBS without the zero at its end */
     RX_SIZE = 16384, /* a fifth of a second of a busy scene */
     SHOT_SIZE = 64 * 1024, /* base64 with its NUL */
     SHOT_PART = 440,       /* StackChan reads lines of up to 511 bytes */
@@ -82,7 +88,7 @@ typedef enum { PORT_USB, PORT_WIRE, PORTS } port_t;
 typedef struct {
     size_t used;
     bool skipping;
-    char line[LINE_SIZE];
+    uint8_t frame[FRAME_SIZE];
 } input_t;
 
 typedef struct {
@@ -416,12 +422,19 @@ static void send_shot(size_t offset)
 }
 
 /* Returns true when the sender waits for a new picture. */
-static bool shot_line(port_t port)
+static bool take_command(port_t port, const char *text)
 {
     unsigned offset, at[4];
-    input_t *const input = &drawing->input[port];
-    input->line[input->used < LINE_SIZE ? input->used : LINE_SIZE - 1] = '\0';
-    const int fields = sscanf(input->line, "{\"shot\":%u,\"at\":[%u,%u,%u,%u]}", &offset, at, at + 1, at + 2, at + 3);
+    int node;
+    if (sscanf(text, "{\"hit\":%d}", &node) == 1) {
+        if (node > 0 && node < IR_MAX_NODES) {
+            atomic_store(&hit_until, (uint32_t)(esp_timer_get_time() / 1000) + HIT_MS);
+            atomic_store(&hit_node, node);
+            atomic_store(&dirty, true);
+        }
+        return false;
+    }
+    const int fields = sscanf(text, "{\"shot\":%u,\"at\":[%u,%u,%u,%u]}", &offset, at, at + 1, at + 2, at + 3);
     if (fields < 1 || atomic_load(&shot_wanted)) {
         return false;
     }
@@ -446,43 +459,34 @@ static bool shot_line(port_t port)
     return true;
 }
 
-static void apply_line(port_t port, uint32_t *next, uint32_t *shown)
+/* Returns true when the sender waits for a new picture. */
+static bool apply_frame(port_t port, uint32_t *next, uint32_t *shown)
 {
-    const char *const line = drawing->input[port].line;
-    const size_t used = drawing->input[port].used;
-    static const char head[] = "{\"svg\":\"", hit[] = "{\"hit\":";
-    const size_t skip = sizeof(head) - 1;
-    if (used > sizeof(hit) - 1 && memchr(line, '}', used) && !memcmp(line, hit, sizeof(hit) - 1)) {
-        const int node = atoi(line + sizeof(hit) - 1);
-        if (node > 0 && node < IR_MAX_NODES) {
-            atomic_store(&hit_until, (uint32_t)(esp_timer_get_time() / 1000) + HIT_MS);
-            atomic_store(&hit_node, node);
-            atomic_store(&dirty, true);
-        }
-        return;
+    const input_t *const input = &drawing->input[port];
+    const size_t size = ir_cobs_decode(input->frame, input->used, drawing->packet, PACKET_SIZE);
+    ir_packet_header_t header = { 0 };
+    const uint8_t *text;
+    if (size >= sizeof(header)) {
+        memcpy(&header, drawing->packet, sizeof(header));
     }
-    const char *const end = memchr(line, '}', used);
-    if (used < skip || memcmp(line, head, skip) || !end || end - line < (int)skip + 1) {
-        return;
+    if (header.pkt_type == PACKET_COMMAND && ir_packet_validate(drawing->packet, size, &header, &text) &&
+        header.payload_len < COMMAND_SIZE) {
+        char command[COMMAND_SIZE] = { 0 };
+        memcpy(command, text, header.payload_len);
+        return take_command(port, command);
     }
-    size_t size = 0;
-    ir_packet_header_t header;
-    if (mbedtls_base64_decode(drawing->packet, PACKET_SIZE, &size, (const unsigned char *)line + skip,
-                              end - line - 1 - skip) ||
-        !svg_renderer_apply_packet(&drawing->renderer, drawing->packet, size)) {
-        if (!rejected++ && size >= sizeof(header)) { /* one line per report: the log shares the port with the packets */
-            memcpy(&header, drawing->packet, sizeof(header));
-            ESP_LOGW(tag, "svg packet rejected: %u bytes, protocol %u, type %u, payload %u", (unsigned)size, header.version,
+    if (!svg_renderer_apply_packet(&drawing->renderer, drawing->packet, size)) {
+        if (!rejected++) { /* one line per report: the log shares the port with the packets */
+            ESP_LOGW(tag, "packet rejected: %u bytes, protocol %u, type %u, payload %u", (unsigned)size, header.version,
                      header.pkt_type, (unsigned)header.payload_len);
         }
-        return;
+        return false;
     }
     peer = port;
-    memcpy(&header, drawing->packet, sizeof(header));
     if (header.pkt_type == IR_PKT_SCENE_FULL) {
         *next = header.crc32;
         fresh_scene = true;
-        return; /* shown after its commit */
+        return false; /* shown after its commit */
     }
     if (header.pkt_type == IR_PKT_FRAME_COMMIT) {
         if (fresh_scene) {
@@ -493,6 +497,7 @@ static void apply_line(port_t port, uint32_t *next, uint32_t *shown)
         *shown = *next;
     }
     atomic_store(&dirty, true);
+    return false;
 }
 
 static void receive(void *context)
@@ -522,7 +527,7 @@ static void receive(void *context)
         int64_t link_at = 0, report_at = esp_timer_get_time() + REPORT_US, active_at = esp_timer_get_time();
         while (atomic_load(&opened)) {
             const bool was_busy = busy;
-            const port_t waited = peer; /* a line may change it */
+            const port_t waited = peer; /* a packet may change it */
             busy = false;
             for (port_t port = 0; port < PORTS; ++port) {
                 const int count = read_port(port, chunk, sizeof(chunk),
@@ -530,17 +535,16 @@ static void receive(void *context)
                 input_t *const input = &drawing->input[port];
                 busy |= count > 0;
                 for (int i = 0; i < count; ++i) {
-                    if (chunk[i] == '\n') {
-                        if (!input->skipping) {
-                            apply_line(port, &next, &shown);
-                            shot_waiting |= shot_line(port);
+                    if (!chunk[i]) {
+                        if (!input->skipping && input->used) {
+                            shot_waiting |= apply_frame(port, &next, &shown);
                         }
                         input->used = 0;
                         input->skipping = false;
-                    } else if (input->used == LINE_SIZE) {
+                    } else if (input->used == FRAME_SIZE) {
                         input->skipping = true;
                     } else {
-                        input->line[input->used++] = (char)chunk[i];
+                        input->frame[input->used++] = chunk[i];
                     }
                 }
             }
