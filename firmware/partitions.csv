@@ -1,0 +1,5 @@
+# Name,   Type, SubType, Offset,  Size
+# "storage" holds the pictures of p4_signage.c; keep its offset, they are flashed separately.
+nvs,      data, nvs,     0xb000,  0x6000
+factory,  app,  factory, 0x20000, 0x400000
+storage,  data, spiffs,  0x720000,0x600000
