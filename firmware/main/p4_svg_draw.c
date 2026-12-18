@@ -5,6 +5,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -42,6 +43,11 @@ static void draw_pieces(svg_render_scratch_t *own)
 
 #ifdef GUITION_SIGNAGE_BENCH
 unsigned p4_svg_draw_stack[2]; /* bytes never used, of the caller and the helper */
+p4_svg_draw_bench_t p4_svg_draw_bench;
+#define TIMED(field, work) do { const int64_t timed = esp_timer_get_time(); work; \
+    p4_svg_draw_bench.field += (unsigned)(esp_timer_get_time() - timed); } while (0)
+#else
+#define TIMED(field, work) do { work; } while (0)
 #endif
 
 static void help(void *context)
@@ -49,7 +55,7 @@ static void help(void *context)
     (void)context;
     for (;;) {
         xSemaphoreTake(start, portMAX_DELAY);
-        draw_pieces(scratch[1]);
+        TIMED(help, draw_pieces(scratch[1]));
 #ifdef GUITION_SIGNAGE_BENCH
         p4_svg_draw_stack[1] = uxTaskGetStackHighWaterMark(NULL);
 #endif
@@ -114,7 +120,9 @@ bool p4_svg_draw_changes(svg_renderer_ctx_t *renderer, svg_rect_t *changed)
     svg_rect_t rects[RECTS];
     size_t count;
     memset(changed, 0, sizeof(*changed));
-    if (!svg_renderer_begin_changes(renderer, 0, rects, RECTS, &count)) {
+    bool begun;
+    TIMED(begin, begun = svg_renderer_begin_changes(renderer, 0, rects, RECTS, &count));
+    if (!begun) {
         return false;
     }
     if (!count) {
@@ -156,12 +164,12 @@ bool p4_svg_draw_changes(svg_renderer_ctx_t *renderer, svg_rect_t *changed)
     if (both) {
         xSemaphoreGive(start);
     }
-    draw_pieces(scratch[0]);
+    TIMED(own, draw_pieces(scratch[0]));
 #ifdef GUITION_SIGNAGE_BENCH
     p4_svg_draw_stack[0] = uxTaskGetStackHighWaterMark(NULL);
 #endif
     if (both) {
-        xSemaphoreTake(done, portMAX_DELAY);
+        TIMED(wait, xSemaphoreTake(done, portMAX_DELAY));
     }
     if (atomic_load(&failed)) {
         svg_renderer_invalidate(renderer);
