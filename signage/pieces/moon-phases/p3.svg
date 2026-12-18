@@ -1,0 +1,48 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<radialGradient id="sg3" gradientUnits="userSpaceOnUse" cx="-90" cy="215" r="200"><stop offset="0" stop-color="#FFE8BC"/><stop offset=".6" stop-color="#FFB06A"/><stop offset="1" stop-color="#C96A3A"/></radialGradient>
+<radialGradient id="mh3" gradientUnits="userSpaceOnUse" cx="470" cy="240" r="170"><stop offset="0" stop-color="#FFE9C4" stop-opacity=".3"/><stop offset="1" stop-color="#FFE9C4" stop-opacity="0"/></radialGradient>
+</defs>
+
+<rect x="0" y="0" width="800" height="480" fill="url(#deep)"/>
+<circle cx="-90" cy="215" r="200" fill="url(#sg3)" opacity=".9"/>
+
+<g fill="#FFD9A0" opacity=".18">
+<path d="M62,126 L366,170 366,306 56,344 Z"/>
+<animate attributeName="opacity" values=".1;.22;.1" dur="5s" repeatCount="indefinite"/>
+</g>
+
+<circle cx="470" cy="240" r="170" fill="url(#mh3)"/>
+<g>
+<circle cx="470" cy="240" r="112" fill="#17233f" stroke="#3D5288" stroke-width="1.6"/>
+<path d="M470,128 A112,112 0 0 0 470,352 L470,128 Z" fill="#FFF1DB"/>
+<circle cx="424" cy="212" r="14" fill="#EADFC4" opacity=".5"/>
+<circle cx="440" cy="276" r="9" fill="#EADFC4" opacity=".45"/>
+<circle cx="410" cy="248" r="7" fill="#EADFC4" opacity=".4"/>
+<circle cx="452" cy="176" r="6" fill="#EADFC4" opacity=".4"/>
+</g>
+
+<text x="406" y="100" font-size="16" fill="#F0B030" text-anchor="middle">光る半分</text>
+<g stroke="#F0B030" stroke-width="1.4" opacity=".7" fill="none">
+<path d="M406,108L406,160"/>
+</g>
+<text x="536" y="100" font-size="16" fill="#A99CC4" text-anchor="middle">暗い半分</text>
+<g stroke="#A99CC4" stroke-width="1.4" opacity=".6" fill="none">
+<path d="M536,108L536,160"/>
+</g>
+
+<g fill="#FFF1DB">
+<g><animateMotion dur="5.2s" repeatCount="indefinite" path="M70,186 L362,224 M362,224 Q440,330 588,398"/><animate attributeName="opacity" dur="5.2s" values="0;1;1;.12;.12;1;1;0" keyTimes="0;.07;.44;.49;.55;.6;.93;1" repeatCount="indefinite"/><circle r="4"/></g>
+</g>
+
+<g>
+<circle cx="620" cy="410" r="26" fill="#2e6b9e"/>
+<ellipse cx="610" cy="400" rx="10" ry="6" fill="#9CF5AE" opacity=".7"/>
+<circle cx="620" cy="410" r="26" fill="none" stroke="#3FA9E0" stroke-width="1.3" opacity=".8"/>
+</g>
+<text x="620" y="458" font-size="14" fill="#D2C6E4" text-anchor="middle">地球（あなた）</text>
+
+<text x="64" y="58" font-size="30" fill="#F8F2FC">太陽は、いつも半分だけ照らす</text>
+<text x="64" y="416" font-size="18" fill="#D2C6E4">太陽に向いた半分だけが光る</text>
+<text x="64" y="446" font-size="18" fill="#D2C6E4">どこから見るかで、見える形が変わる</text>
+</svg>

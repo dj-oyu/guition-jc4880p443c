@@ -1,0 +1,20 @@
+{
+ "title": "オシロスコープ",
+ "about": "古いオシロスコープ。1 枚目は、丸い管面を光の点が走り、倍音を 1 つ足すたびに正弦波が方形波に近づいていく。2 枚目は、回る円の先に次の円を継ぎ足し、先端の高さが足し算した波になるところを見せる。",
+ "tool": "robot_slides",
+ "input": {
+  "palette": "teal",
+  "pages": [
+   {
+    "name": "scope",
+    "svg": "@p1.svg",
+    "seconds": 28
+   },
+   {
+    "name": "circles",
+    "svg": "@p2.svg",
+    "seconds": 32
+   }
+  ]
+ }
+}

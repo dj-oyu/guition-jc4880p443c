@@ -1,0 +1,45 @@
+<svg viewBox="0 0 800 480">
+<text x="786" y="34" font-size="15" fill="#A99CC4" text-anchor="end" opacity=".8">3 / 8</text>
+<text x="400" y="96" font-size="30" fill="#F8F2FC" text-anchor="middle">数字の次は、倍率の帯</text>
+<text x="400" y="126" font-size="18" fill="#A99CC4" text-anchor="middle">読んだ数字に、この倍率をかける</text>
+
+<g stroke="#5a6270" stroke-width="1">
+<rect x="84" y="162" width="30" height="16" rx="8" fill="#14141c"/>
+<rect x="84" y="214" width="30" height="16" rx="8" fill="#7a3d12"/>
+<rect x="84" y="266" width="30" height="16" rx="8" fill="#e0392c"/>
+<rect x="84" y="318" width="30" height="16" rx="8" fill="#ef6c14"/>
+<rect x="84" y="370" width="30" height="16" rx="8" fill="#edc93e"/>
+<rect x="446" y="162" width="30" height="16" rx="8" fill="#2e9e56"/>
+<rect x="446" y="214" width="30" height="16" rx="8" fill="#2b6bd6"/>
+<rect x="446" y="266" width="30" height="16" rx="8" fill="#7a4bd0"/>
+<rect x="446" y="318" width="30" height="16" rx="8" fill="#d6a51f"><animate attributeName="fill" values="#d6a51f;#f2c449;#d6a51f" dur="3.4s" repeatCount="indefinite"/></rect>
+<rect x="446" y="370" width="30" height="16" rx="8" fill="#c6cbd4"/>
+</g>
+
+<g font-size="18" fill="#D2C6E4">
+<text x="126" y="180">黒</text><text x="126" y="232">茶</text><text x="126" y="284">赤</text><text x="126" y="336">オレンジ</text><text x="126" y="388">黄</text>
+<text x="488" y="180">緑</text><text x="488" y="232">青</text><text x="488" y="284">紫</text><text x="488" y="336">金</text><text x="488" y="388">銀</text>
+</g>
+
+<g font-size="24" text-anchor="end">
+<text x="360" y="182" fill="#9CF5AE">×1</text>
+<text x="360" y="234" fill="#9CF5AE">×10</text>
+<text x="360" y="286" fill="#9CF5AE">×100</text>
+<text x="360" y="338" fill="#9CF5AE">×1k</text>
+<text x="360" y="390" fill="#9CF5AE">×10k</text>
+<text x="714" y="182" fill="#9CF5AE">×100k</text>
+<text x="714" y="234" fill="#9CF5AE">×1M</text>
+<text x="714" y="286" fill="#9CF5AE">×10M</text>
+<text x="714" y="338" fill="#F0B030">×0.1</text>
+<text x="714" y="390" fill="#F0B030">×0.01</text>
+</g>
+
+<g stroke="#2F6175" opacity=".5">
+<line x1="84" y1="188" x2="360" y2="188"/><line x1="446" y1="188" x2="714" y2="188"/>
+<line x1="84" y1="240" x2="360" y2="240"/><line x1="446" y1="240" x2="714" y2="240"/>
+<line x1="84" y1="292" x2="360" y2="292"/><line x1="446" y1="292" x2="714" y2="292"/>
+<line x1="84" y1="344" x2="360" y2="344"/><line x1="446" y1="344" x2="714" y2="344"/>
+</g>
+
+<text x="400" y="440" font-size="18" fill="#A99CC4" text-anchor="middle">金と銀は数字にはならず、倍率か許容差に使う</text>
+</svg>

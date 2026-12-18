@@ -1,0 +1,21 @@
+<svg viewBox="0 0 400 220">
+<rect x="60" y="150" width="240" height="46" rx="6" fill="#3FA9E0" opacity=".45"/>
+<rect x="104" y="126" width="152" height="20" rx="4" fill="#FFB7D5" opacity=".85"/>
+<rect x="150" y="100" width="72" height="18" rx="4" fill="#3FA9E0" opacity=".8"/>
+<g stroke="#C6D2E2" stroke-width="3"><path d="M186,100 L186,80 M186,196 L186,212"/></g>
+<path d="M56,136 L104,136" stroke="#F0B030" stroke-width="2.4"/>
+<polygon points="104,136 96,131.5 96,140.5" fill="#F0B030"/>
+<g fill="#F8F2FC">
+<circle r="2.2"><animateMotion path="M186,110 L186,192" dur="2.6s" repeatCount="indefinite"/></circle>
+<circle r="2.2"><animateMotion path="M172,110 L172,192" dur="2.6s" begin=".8s" repeatCount="indefinite"/></circle>
+<circle r="2"><animateMotion path="M200,110 L200,192" dur="3.2s" begin="1.6s" repeatCount="indefinite"/></circle>
+</g>
+<text x="200" y="34" font-size="14" fill="#F0B030" text-anchor="middle">薄い中層が、流れる量を決める</text>
+<text x="168" y="113" font-size="14" fill="#F8F2FC" text-anchor="middle">N</text>
+<text x="168" y="140" font-size="14" fill="#1B1030" text-anchor="middle">P</text>
+<text x="168" y="175" font-size="14" fill="#F8F2FC" text-anchor="middle">N</text>
+<g stroke="#A99CC4" stroke-width="1.4"><path d="M222,110 L310,110 M256,136 L310,136 M300,172 L310,172"/></g>
+<text x="316" y="112" font-size="12" fill="#D2C6E4">エミッタ</text>
+<text x="316" y="138" font-size="12" fill="#D2C6E4">ベース</text>
+<text x="316" y="174" font-size="12" fill="#D2C6E4">コレクタ</text>
+</svg>

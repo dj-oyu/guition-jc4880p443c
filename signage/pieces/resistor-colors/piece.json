@@ -1,0 +1,58 @@
+{
+ "title": "抵抗のカラーコード",
+ "about": "抵抗の帯の色から値を読む方法を、8 枚のスライドで順に見せる。",
+ "tool": "robot_slides",
+ "input": {
+  "palette": "teal",
+  "pages": [
+   {
+    "name": "title",
+    "say": "抵抗の色の帯を読む。",
+    "svg": "@p1.svg",
+    "seconds": 8
+   },
+   {
+    "name": "digits",
+    "say": "10 の色が、10 の数字。",
+    "svg": "@p2.svg",
+    "seconds": 10
+   },
+   {
+    "name": "multiplier",
+    "say": "数字の次は、倍率。",
+    "svg": "@p3.svg",
+    "seconds": 10
+   },
+   {
+    "name": "tolerance",
+    "say": "最後の 1 本は、許容差。",
+    "svg": "@p4.svg",
+    "seconds": 10
+   },
+   {
+    "name": "four-band",
+    "say": "4 本の帯は、数字・数字・倍率・許容差。",
+    "svg": "@p5.svg",
+    "seconds": 9
+   },
+   {
+    "name": "direction",
+    "say": "金の帯がある側が、終わり。",
+    "svg": "@p6.svg",
+    "seconds": 9
+   },
+   {
+    "name": "five-band",
+    "say": "5 本の帯は、数字が 3 本。",
+    "svg": "@p7.svg",
+    "seconds": 9
+   },
+   {
+    "name": "gallery",
+    "say": "色の順に読む。",
+    "svg": "@p8.svg",
+    "seconds": 10
+   }
+  ]
+ }
+}

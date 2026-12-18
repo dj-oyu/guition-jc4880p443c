@@ -1,0 +1,50 @@
+<svg viewBox="0 0 800 480">
+<text x="786" y="34" font-size="15" fill="#A99CC4" text-anchor="end" opacity=".8">2 / 8</text>
+<text x="400" y="96" font-size="30" fill="#F8F2FC" text-anchor="middle">色が、そのまま数字</text>
+<text x="400" y="126" font-size="18" fill="#A99CC4" text-anchor="middle">帯の色は、0 から 9 の数字を表す</text>
+
+<g stroke="#2F6175" stroke-width="1.2" fill="#122C3E">
+<rect x="28" y="168" width="136" height="124" rx="12"/>
+<rect x="180" y="168" width="136" height="124" rx="12"/>
+<rect x="332" y="168" width="136" height="124" rx="12"/>
+<rect x="484" y="168" width="136" height="124" rx="12"/>
+<rect x="636" y="168" width="136" height="124" rx="12"/>
+<rect x="28" y="316" width="136" height="124" rx="12"/>
+<rect x="180" y="316" width="136" height="124" rx="12"/>
+<rect x="332" y="316" width="136" height="124" rx="12"/>
+<rect x="484" y="316" width="136" height="124" rx="12"/>
+<rect x="636" y="316" width="136" height="124" rx="12"/>
+</g>
+
+<g stroke="#5a6270">
+<circle cx="96" cy="206" r="22" fill="#14141c"><animate attributeName="r" values="22;23.6;22" dur="4.3s" repeatCount="indefinite"/></circle>
+<circle cx="248" cy="206" r="22" fill="#7a3d12"><animate attributeName="r" values="22;23.6;22" dur="4.9s" repeatCount="indefinite"/></circle>
+<circle cx="400" cy="206" r="22" fill="#e0392c"><animate attributeName="r" values="22;23.6;22" dur="5.5s" repeatCount="indefinite"/></circle>
+<circle cx="552" cy="206" r="22" fill="#ef6c14"><animate attributeName="r" values="22;23.6;22" dur="4.1s" repeatCount="indefinite"/></circle>
+<circle cx="704" cy="206" r="22" fill="#edc93e"><animate attributeName="r" values="22;23.6;22" dur="4.7s" repeatCount="indefinite"/></circle>
+<circle cx="96" cy="354" r="22" fill="#2e9e56"><animate attributeName="r" values="22;23.6;22" dur="5.3s" repeatCount="indefinite"/></circle>
+<circle cx="248" cy="354" r="22" fill="#2b6bd6"><animate attributeName="r" values="22;23.6;22" dur="4.5s" repeatCount="indefinite"/></circle>
+<circle cx="400" cy="354" r="22" fill="#7a4bd0"><animate attributeName="r" values="22;23.6;22" dur="5.9s" repeatCount="indefinite"/></circle>
+<circle cx="552" cy="354" r="22" fill="#9aa0ac"><animate attributeName="r" values="22;23.6;22" dur="4.2s" repeatCount="indefinite"/></circle>
+<circle cx="704" cy="354" r="22" fill="#f4f4f2" stroke="#2F6175"><animate attributeName="r" values="22;23.6;22" dur="5.1s" repeatCount="indefinite"/></circle>
+</g>
+
+<g font-size="30" fill="#F8F2FC" text-anchor="middle">
+<text x="96" y="260">0</text>
+<text x="248" y="260">1</text>
+<text x="400" y="260">2</text>
+<text x="552" y="260">3</text>
+<text x="704" y="260">4</text>
+<text x="96" y="408">5</text>
+<text x="248" y="408">6</text>
+<text x="400" y="408">7</text>
+<text x="552" y="408">8</text>
+<text x="704" y="408">9</text>
+</g>
+<g font-size="18" fill="#A99CC4" text-anchor="middle">
+<text x="96" y="284">黒</text><text x="248" y="284">茶</text><text x="400" y="284">赤</text><text x="552" y="284">オレンジ</text><text x="704" y="284">黄</text>
+<text x="96" y="432">緑</text><text x="248" y="432">青</text><text x="400" y="432">紫</text><text x="552" y="432">灰</text><text x="704" y="432">白</text>
+</g>
+
+<text x="400" y="466" font-size="18" fill="#A99CC4" text-anchor="middle">黒い帯が 1 本だけなら、0 Ω の抵抗</text>
+</svg>

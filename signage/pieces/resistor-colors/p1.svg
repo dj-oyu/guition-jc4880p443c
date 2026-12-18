@@ -1,0 +1,51 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<radialGradient id="halo1" gradientUnits="userSpaceOnUse" cx="400" cy="262" r="300">
+<stop offset="0" stop-color="#1b3a56" stop-opacity=".85"/>
+<stop offset="1" stop-color="#0C1E2E" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="bodyg" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#e8d4ab"/>
+<stop offset=".45" stop-color="#d9c199"/>
+<stop offset="1" stop-color="#a98f60"/>
+</linearGradient>
+<clipPath id="bc1"><path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z"/></clipPath>
+</defs>
+
+<rect x="0" y="0" width="800" height="480" fill="url(#halo1)"/>
+
+<g fill="#A99CC4">
+<circle cx="120" cy="70" r="1.5"><animate attributeName="opacity" values=".2;.7;.25;.6;.2" dur="4.6s" repeatCount="indefinite"/></circle>
+<circle cx="680" cy="96" r="1.3"><animate attributeName="opacity" values=".15;.65;.2" dur="5.7s" repeatCount="indefinite"/></circle>
+<circle cx="230" cy="430" r="1.3"><animate attributeName="opacity" values=".2;.55;.25;.5;.2" dur="6.3s" repeatCount="indefinite"/></circle>
+<circle cx="610" cy="415" r="1.5"><animate attributeName="opacity" values=".1;.7;.3;.6;.1" dur="5.1s" repeatCount="indefinite"/></circle>
+<circle cx="360" cy="455" r="1.2"><animate attributeName="opacity" values=".2;.5;.2" dur="4.2s" repeatCount="indefinite"/></circle>
+</g>
+
+<text x="400" y="104" font-size="38" fill="#F8F2FC" text-anchor="middle">抵抗のカラーコード</text>
+<rect x="310" y="124" width="180" height="2" rx="1" fill="#2F6175"/>
+
+<g transform="translate(400 262)">
+<g>
+<animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 2;0 0" dur="9s" repeatCount="indefinite"/>
+<g transform="scale(1.45)">
+<line x1="-205" y1="0" x2="205" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="url(#bodyg)"/>
+<g clip-path="url(#bc1)">
+<rect x="-68" y="-30" width="16" height="60" fill="#7a3d12"/>
+<rect x="-36" y="-30" width="16" height="60" fill="#14141c"/>
+<rect x="-4" y="-30" width="16" height="60" fill="#e0392c"/>
+<rect x="52" y="-30" width="16" height="60" fill="#d6a51f"><animate attributeName="fill" values="#d6a51f;#f2c449;#d6a51f" dur="3.6s" repeatCount="indefinite"/></rect>
+<rect x="-62" y="-18" width="42" height="11" rx="5" fill="#f4ead0" opacity=".35"/>
+<rect x="-70" y="-17" width="28" height="10" rx="5" fill="#fdf6e4" opacity=".22">
+<animate attributeName="x" values="-70;-70;-38;-14;10;34;38;-70" keyTimes="0;.18;.32;.42;.58;.72;.86;1" dur="7.5s" repeatCount="indefinite"/>
+</rect>
+</g>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="none" stroke="#8a6f42" stroke-width="1.2" opacity=".55"/>
+</g>
+</g>
+</g>
+
+<text x="400" y="374" font-size="18" fill="#D2C6E4" text-anchor="middle">4 本の帯の色が、抵抗の値を表す</text>
+<text x="400" y="420" font-size="26" fill="#9CF5AE" text-anchor="middle">1 kΩ ±5%<animate attributeName="opacity" values=".8;1;.85;1;.8" dur="5.2s" repeatCount="indefinite"/></text>
+</svg>

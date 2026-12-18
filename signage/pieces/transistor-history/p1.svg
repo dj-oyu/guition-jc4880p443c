@@ -1,0 +1,24 @@
+<svg viewBox="0 0 400 220">
+<defs>
+<radialGradient id="v-glow" gradientUnits="userSpaceOnUse" cx="136" cy="104" r="34"><stop offset="0" stop-color="#FF6A55"/><stop offset=".55" stop-color="#F0B030" stop-opacity=".7"/><stop offset="1" stop-color="#F0B030" stop-opacity="0"/></radialGradient>
+<linearGradient id="v-metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5A7690"/><stop offset="1" stop-color="#C6D2E2"/></linearGradient>
+</defs>
+<ellipse cx="190" cy="104" rx="76" ry="62" fill="none" stroke="#A99CC4" stroke-width="2.4" opacity=".8"/>
+<path d="M148,66 C158,58 176,56 196,60" fill="none" stroke="#F8F2FC" stroke-width="2" opacity=".35"/>
+<rect x="172" y="158" width="36" height="12" rx="4" fill="#43305A"/>
+<rect x="158" y="170" width="64" height="16" rx="5" fill="#43305A"/>
+<g stroke="#C6D2E2" stroke-width="3"><path d="M172,186 L172,206 M190,186 L190,206 M208,186 L208,206"/></g>
+<polyline points="124,84 140,92 126,102 142,112 128,122" fill="none" stroke="#F0B030" stroke-width="3"/>
+<circle cx="136" cy="104" r="34" fill="url(#v-glow)" opacity=".5"><animate attributeName="opacity" values=".5;.28;.44;.3;.5" dur="4.4s" repeatCount="indefinite"/></circle>
+<g stroke="#D2C6E4" stroke-width="1.6" opacity=".7"><animate attributeName="opacity" values=".7;.95;.5;.7" dur="6s" repeatCount="indefinite"/><path d="M190,66 V142 M202,66 V142" stroke-dasharray="6 4"/><path d="M184,74 H208 M184,88 H208 M184,102 H208 M184,116 H208 M184,130 H208" stroke-dasharray="4 5" opacity=".8"/></g>
+<rect x="236" y="66" width="36" height="76" rx="8" fill="url(#v-metal)" opacity=".95"/>
+<g fill="#FFB7D5">
+<circle r="2.4"><animateMotion path="M146,102 C162,96 178,101 192,103 L236,104" dur="2.8s" repeatCount="indefinite"/></circle>
+<circle r="2.4"><animateMotion path="M146,112 C162,106 178,111 192,113 L236,114" dur="2.8s" begin=".9s" repeatCount="indefinite"/></circle>
+<circle r="2"><animateMotion path="M146,90 C162,86 178,92 192,95 L236,96" dur="3.4s" begin="1.7s" repeatCount="indefinite"/></circle>
+</g>
+<text x="200" y="34" font-size="14" fill="#F0B030" text-anchor="middle">電子は真空を漂い、プレートに受かる</text>
+<text x="132" y="52" font-size="12" fill="#F0B030" text-anchor="middle">カソード</text>
+<text x="254" y="52" font-size="12" fill="#D2C6E4" text-anchor="middle">プレート</text>
+<text x="196" y="152" font-size="12" fill="#A99CC4" text-anchor="middle">グリッド（網）</text>
+</svg>

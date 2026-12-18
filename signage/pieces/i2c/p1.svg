@@ -1,0 +1,62 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<radialGradient id="room" gradientUnits="userSpaceOnUse" cx="430" cy="220" r="330"><stop offset="0" stop-color="#173552" stop-opacity=".55"/><stop offset="1" stop-color="#0C1E2E" stop-opacity="0"/></radialGradient>
+</defs>
+
+<rect x="0" y="0" width="800" height="480" fill="url(#room)"/>
+
+<g opacity=".5" fill="#A99CC4">
+<circle cx="150" cy="128" r="1.4"><animate attributeName="opacity" values=".15;.7;.3;.6;.15" dur="4.1s" repeatCount="indefinite"/></circle>
+<circle cx="340" cy="348" r="1.2"><animate attributeName="opacity" values=".2;.6;.2" dur="5.3s" repeatCount="indefinite"/></circle>
+<circle cx="560" cy="132" r="1.4"><animate attributeName="opacity" values=".1;.8;.25;.55;.1" dur="6.2s" repeatCount="indefinite"/></circle>
+<circle cx="700" cy="348" r="1.2"><animate attributeName="opacity" values=".2;.55;.2" dur="4.7s" repeatCount="indefinite"/></circle>
+</g>
+
+<text x="400" y="56" font-size="30" fill="#F8F2FC" text-anchor="middle">I2Cバス</text>
+<text x="400" y="92" font-size="18" fill="#D2C6E4" text-anchor="middle">マスターと3つのチップが、データの線SDAとクロックの線SCLを共有する。</text>
+
+<g fill="none" stroke-linecap="round"><animate attributeName="opacity" values=".8;1;.8" dur="6s" repeatCount="indefinite"/>
+<path d="M110,170 H770" stroke="#3FA9E0" stroke-width="3.6"/>
+<path d="M110,286 H770" stroke="#9CF5AE" stroke-width="3.6"/>
+</g>
+
+<text x="118" y="152" font-size="18" fill="#3FA9E0">SCL クロックの線</text>
+<text x="118" y="268" font-size="18" fill="#9CF5AE">SDA データの線</text>
+
+<g stroke="#D2C6E4" stroke-width="2.4" opacity=".8" fill="none">
+<path d="M118,396 L118,286"/><path d="M136,396 L136,170"/>
+</g>
+<circle cx="118" cy="286" r="4.6" fill="#9CF5AE"/><circle cx="136" cy="170" r="4.6" fill="#3FA9E0"/>
+<rect x="74" y="396" width="86" height="48" rx="7" fill="#22374e" stroke="#2F6175"/>
+<circle cx="90" cy="412" r="3.6" fill="#F0B030"><animate attributeName="opacity" values="1;.2;1" dur="1.2s" repeatCount="indefinite"/></circle>
+<text x="117" y="436" font-size="16" fill="#F8F2FC" text-anchor="middle">マスター</text>
+
+<g stroke="#D2C6E4" stroke-width="2.2" opacity=".7" fill="none">
+<path d="M308,376 L308,286"/><path d="M326,376 L326,170"/>
+</g>
+<circle cx="308" cy="286" r="4" fill="#9CF5AE"/><circle cx="326" cy="170" r="4" fill="#3FA9E0"/>
+<rect x="274" y="376" width="68" height="44" rx="6" fill="#182c40" stroke="#2F6175"/>
+<circle cx="284" cy="386" r="3" fill="#9CF5AE"><animate attributeName="opacity" values=".95;.12;.95" dur="3.7s" repeatCount="indefinite"/></circle>
+<text x="308" y="410" font-size="16" fill="#D2C6E4" text-anchor="middle">センサー</text>
+
+<g stroke="#D2C6E4" stroke-width="2.2" opacity=".7" fill="none">
+<path d="M490,376 L490,286"/><path d="M508,376 L508,170"/>
+</g>
+<circle cx="490" cy="286" r="4" fill="#9CF5AE"/><circle cx="508" cy="170" r="4" fill="#3FA9E0"/>
+<rect x="456" y="376" width="68" height="44" rx="6" fill="#182c40" stroke="#2F6175"/>
+<rect x="464" y="382" width="32" height="14" rx="2" fill="#27455f" stroke="#2F6175" stroke-width="1"/>
+<circle cx="462" cy="412" r="3" fill="#3FA9E0"><animate attributeName="opacity" values=".9;.12;.9" dur="5.1s" repeatCount="indefinite"/></circle>
+<text x="490" y="410" font-size="16" fill="#D2C6E4" text-anchor="middle">画面</text>
+
+<g stroke="#D2C6E4" stroke-width="2.2" opacity=".7" fill="none">
+<path d="M654,376 L654,286"/><path d="M672,376 L672,170"/>
+</g>
+<circle cx="654" cy="286" r="4" fill="#9CF5AE"/><circle cx="672" cy="170" r="4" fill="#3FA9E0"/>
+<rect x="622" y="376" width="68" height="44" rx="6" fill="#182c40" stroke="#2F6175"/>
+<circle cx="630" cy="386" r="3" fill="#9CF5AE"><animate attributeName="opacity" values=".95;.12;.95" dur="4.3s" repeatCount="indefinite"/></circle>
+<text x="656" y="410" font-size="16" fill="#D2C6E4" text-anchor="middle">メモリ</text>
+
+
+
+<text x="400" y="466" font-size="17" fill="#A99CC4" text-anchor="middle">だれも話していないとき、二本の線は高いままで待っている。</text>
+</svg>

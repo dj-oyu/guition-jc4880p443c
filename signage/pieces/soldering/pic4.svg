@@ -1,0 +1,40 @@
+<svg viewBox="0 0 400 220">
+<defs>
+<linearGradient id="e-tip" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2F4B5E"/><stop offset=".8" stop-color="#7FA6C0"/><stop offset="1" stop-color="#C6D2E2"/></linearGradient>
+<radialGradient id="e-warm" gradientUnits="userSpaceOnUse" cx="224" cy="150" r="46"><stop offset="0" stop-color="#F0B030" stop-opacity=".85"/><stop offset="1" stop-color="#F0B030" stop-opacity="0"/></radialGradient>
+<linearGradient id="e-pool" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#EEF3FB"/><stop offset="1" stop-color="#9AA7BD"/></linearGradient>
+</defs>
+<rect x="36" y="168" width="114" height="6" fill="#C98B4B" opacity=".5"/>
+<rect x="270" y="168" width="94" height="6" fill="#C98B4B" opacity=".5"/>
+<rect x="150" y="156" width="120" height="30" rx="3" fill="#C98B4B"/>
+<rect x="150" y="156" width="120" height="6" fill="#E2A85C" opacity=".8"/>
+<path d="M208,56 L208,156" stroke="#B9C4D6" stroke-width="7" stroke-linecap="round"/>
+<circle cx="224" cy="150" r="46" fill="url(#e-warm)"><animate attributeName="opacity" values="0;.1;.85;.9;.85;.4;0" keyTimes="0;.12;.3;.55;.78;.9;1" dur="9s" repeatCount="indefinite"/></circle>
+<path d="M226,132 C222,110 216,92 212,70" fill="none" stroke="#A99CC4" stroke-width="2.5"><animate attributeName="opacity" values="0;0;.5;.55;.3;0" keyTimes="0;.22;.4;.6;.8;1" dur="9s" repeatCount="indefinite"/></path>
+<path d="M238,130 C234,108 228,88 226,66" fill="none" stroke="#A99CC4" stroke-width="1.8"><animate attributeName="opacity" values="0;0;.4;.45;.25;0" keyTimes="0;.3;.5;.68;.85;1" dur="9s" repeatCount="indefinite"/></path>
+<g>
+<path d="M362,26 L320,69" stroke="#43305A" stroke-width="26" stroke-linecap="round"/>
+<polygon points="312,58 270,102 221,147 227,153 282,116 332,83" fill="url(#e-tip)"/>
+<path d="M294,92 L266,116" stroke="#FF6A55" stroke-width="9" opacity=".9" stroke-linecap="round"/>
+<path d="M289,86 L262,109" stroke="#F8D9A0" stroke-width="3" opacity=".7" stroke-linecap="round"/>
+<ellipse cx="224" cy="149" rx="7.5" ry="6" fill="#C6D2E2"/>
+<ellipse cx="220" cy="146" rx="3.4" ry="2.2" fill="#F8F2FC" opacity=".7"><animate attributeName="opacity" values=".7;.4;.7" dur="2.2s" repeatCount="indefinite"/></ellipse>
+<animateTransform attributeName="transform" type="translate" values="24,-16; 0,0; 0,0; 24,-16; 46,-38; 24,-16" keyTimes="0;.1;.8;.86;.93;1" dur="9s" repeatCount="indefinite"/>
+</g>
+<g>
+<path d="M96,46 L212,142" stroke="#E8EEF8" stroke-width="4" stroke-linecap="round"/>
+<circle cx="90" cy="42" r="6" fill="#E8EEF8"/>
+<animateTransform attributeName="transform" type="translate" values="-44,-34;-44,-34;0,0;0,0;-40,-30;-44,-34" keyTimes="0;.42;.5;.7;.76;1" dur="9s" repeatCount="indefinite"/>
+<animate attributeName="opacity" values=".5;.5;1;1;.6;.5" keyTimes="0;.42;.5;.7;.76;1" dur="9s" repeatCount="indefinite"/>
+</g>
+<g transform="translate(224,156)">
+<g>
+<circle cx="0" cy="-20" r="20" fill="url(#e-pool)"/>
+<ellipse cx="-7" cy="-26" rx="6" ry="2.6" fill="#FFFFFF" opacity=".7"/>
+<animateTransform attributeName="transform" type="scale" values="0.5,0.6; 0.5,0.6; 0.9,1.1; 1.8,0.6; 2.2,0.5; 2.2,0.5; 0.5,0.6" keyTimes="0;.46;.54;.64;.76;.9;1" dur="9s" repeatCount="indefinite"/>
+<animate attributeName="opacity" values="0;0;1;1;1;.6;0" keyTimes="0;.46;.54;.64;.76;.9;1" dur="9s" repeatCount="indefinite"/>
+</g>
+</g>
+<text x="210" y="28" font-size="20" fill="#F0B030" text-anchor="middle">接合部を先に温める</text>
+<text x="210" y="206" font-size="19" fill="#A99CC4" text-anchor="middle">線は、温まった接合部へ</text>
+</svg>

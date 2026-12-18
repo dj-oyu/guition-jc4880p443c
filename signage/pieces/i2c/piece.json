@@ -1,0 +1,17 @@
+{
+  "title": "I2C の会話",
+  "about": "masterと3つのチップが共有するデータの線SDAとクロックの線SCLの波形を、スタートからアドレス、ACK、データの書き込み、ストップまで七枚のスライドでたどる作品。",
+  "tool": "robot_slides",
+  "input": {
+    "palette": "teal",
+    "pages": [
+      {"name": "bus", "say": "二本の電線", "svg": "@p1.svg", "seconds": 8},
+      {"name": "start", "say": "スタート", "svg": "@p2.svg", "seconds": 9},
+      {"name": "clock", "say": "クロック", "svg": "@p3.svg", "seconds": 8},
+      {"name": "address", "say": "アドレス0x50", "svg": "@p4.svg", "seconds": 10},
+      {"name": "ack", "say": "ACK", "svg": "@p5.svg", "seconds": 9},
+      {"name": "bytes", "say": "データbyte", "svg": "@p6.svg", "seconds": 10},
+      {"name": "stop", "say": "ストップ", "svg": "@p7.svg", "seconds": 9}
+    ]
+  }
+}

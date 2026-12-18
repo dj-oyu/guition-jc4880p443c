@@ -1,0 +1,86 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<linearGradient id="bodyg8" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#e8d4ab"/><stop offset=".45" stop-color="#d9c199"/><stop offset="1" stop-color="#a98f60"/>
+</linearGradient>
+<linearGradient id="bodyg8b" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#d6e8f5"/><stop offset=".45" stop-color="#a9c7de"/><stop offset="1" stop-color="#6e8ead"/>
+</linearGradient>
+<radialGradient id="h8" gradientUnits="userSpaceOnUse" cx="400" cy="418" r="180">
+<stop offset="0" stop-color="#9CF5AE" stop-opacity=".14"/><stop offset="1" stop-color="#0C1E2E" stop-opacity="0"/>
+</radialGradient>
+<clipPath id="bc8"><path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z"/></clipPath>
+</defs>
+<text x="786" y="34" font-size="15" fill="#A99CC4" text-anchor="end" opacity=".8">8 / 8</text>
+<text x="400" y="92" font-size="30" fill="#F8F2FC" text-anchor="middle">練習してみる</text>
+<text x="400" y="122" font-size="18" fill="#A99CC4" text-anchor="middle">数字 → 倍率 → 許容差</text>
+
+<g stroke="#2F6175" stroke-width="1.2" opacity=".3" fill="none">
+<line x1="60" y1="208" x2="740" y2="208"/>
+<line x1="60" y1="272" x2="740" y2="272"/>
+<line x1="60" y1="336" x2="740" y2="336"/>
+</g>
+
+<g transform="translate(196 176) scale(0.66)">
+<line x1="-72" y1="0" x2="-200" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<line x1="72" y1="0" x2="200" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="url(#bodyg8)" opacity=".92"/>
+<g clip-path="url(#bc8)">
+<rect x="-68" y="-30" width="16" height="60" fill="#7a3d12"/>
+<rect x="-36" y="-30" width="16" height="60" fill="#14141c"/>
+<rect x="-4" y="-30" width="16" height="60" fill="#e0392c"/>
+<rect x="52" y="-30" width="16" height="60" fill="#d6a51f"><animate attributeName="fill" values="#d6a51f;#f2c449;#d6a51f" dur="3.9s" repeatCount="indefinite"/></rect>
+</g>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="none" stroke="#8a6f42" stroke-width="1.2" opacity=".5"/>
+</g>
+<text x="372" y="182" font-size="18" fill="#D2C6E4">茶・黒・赤・金</text>
+<text x="744" y="180" font-size="22" fill="#9CF5AE" text-anchor="end">1 kΩ ±5%</text>
+
+<g transform="translate(196 240) scale(0.66)">
+<line x1="-72" y1="0" x2="-200" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<line x1="72" y1="0" x2="200" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="url(#bodyg8)" opacity=".92"/>
+<g clip-path="url(#bc8)">
+<rect x="-68" y="-30" width="16" height="60" fill="#e0392c"/>
+<rect x="-36" y="-30" width="16" height="60" fill="#e0392c"/>
+<rect x="-4" y="-30" width="16" height="60" fill="#7a3d12"/>
+<rect x="52" y="-30" width="16" height="60" fill="#d6a51f"><animate attributeName="fill" values="#d6a51f;#f2c449;#d6a51f" dur="4.3s" repeatCount="indefinite"/></rect>
+</g>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="none" stroke="#8a6f42" stroke-width="1.2" opacity=".5"/>
+</g>
+<text x="372" y="246" font-size="18" fill="#D2C6E4">赤・赤・茶・金</text>
+<text x="744" y="244" font-size="22" fill="#9CF5AE" text-anchor="end">220 Ω ±5%</text>
+
+<g transform="translate(196 304) scale(0.66)">
+<line x1="-72" y1="0" x2="-200" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<line x1="72" y1="0" x2="200" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="url(#bodyg8)" opacity=".92"/>
+<g clip-path="url(#bc8)">
+<rect x="-68" y="-30" width="16" height="60" fill="#ef6c14"/>
+<rect x="-36" y="-30" width="16" height="60" fill="#ef6c14"/>
+<rect x="-4" y="-30" width="16" height="60" fill="#14141c"/>
+<rect x="52" y="-30" width="16" height="60" fill="#c6cbd4"><animate attributeName="fill" values="#c6cbd4;#eef2f8;#c6cbd4" dur="4.7s" repeatCount="indefinite"/></rect>
+</g>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="none" stroke="#8a6f42" stroke-width="1.2" opacity=".5"/>
+</g>
+<text x="372" y="310" font-size="18" fill="#D2C6E4">オレンジ 2 本・黒・銀</text>
+<text x="744" y="308" font-size="22" fill="#9CF5AE" text-anchor="end">33 Ω ±10%</text>
+
+<g transform="translate(196 368) scale(0.66)">
+<line x1="-72" y1="0" x2="-200" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<line x1="72" y1="0" x2="200" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="url(#bodyg8b)"/>
+<g clip-path="url(#bc8)">
+<rect x="-66.5" y="-30" width="13" height="60" fill="#7a3d12"/>
+<rect x="-41.5" y="-30" width="13" height="60" fill="#14141c"/>
+<rect x="-16.5" y="-30" width="13" height="60" fill="#14141c"/>
+<rect x="8.5" y="-30" width="13" height="60" fill="#e0392c"/>
+<rect x="53.5" y="-30" width="13" height="60" fill="#7a3d12"/>
+</g>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="none" stroke="#5b7b9e" stroke-width="1.2" opacity=".55"/>
+</g>
+<text x="372" y="374" font-size="18" fill="#D2C6E4">茶・黒・黒・赤・茶</text>
+<text x="744" y="372" font-size="22" fill="#9CF5AE" text-anchor="end">10 kΩ ±1%</text>
+
+<text x="400" y="440" font-size="24" fill="#9CF5AE" text-anchor="middle">色の順に読めば、値がわかる</text>
+</svg>
