@@ -42,6 +42,7 @@ static int64_t page_at; /* 0: not drawn yet */
 
 #ifdef GUITION_SIGNAGE_BENCH
 #include "esp_cpu.h"
+#include "esp_rom_crc.h"
 
 /* The vector code against the C code of the library, and what each costs. */
 static void check_mix(void)
@@ -159,7 +160,8 @@ static const page_t *pages(void)
 }
 
 #ifdef GUITION_SIGNAGE_BENCH
-enum { BENCH_FIRST_MS = 1500 }; /* the moment of each page's first frame */
+/* The same moments of each page in every run, so runs can be compared. */
+enum { BENCH_FIRST_MS = 1500, BENCH_STEP_MS = 120, BENCH_FRAMES = 25 };
 
 /* Sums of the colors of each 40x40 tile, to compare with the same page drawn on a PC. */
 static void print_tiles(const char *name, unsigned at, const uint16_t *pixels)
@@ -277,19 +279,25 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
 {
     const int64_t now = esp_timer_get_time();
 #ifdef GUITION_SIGNAGE_BENCH
-    static unsigned bench_frames, bench_us, bench_first, bench_area, bench_at;
-    const bool due = page_at && (now - page_at >= 6000000 || (bench_frames > 20 && bench_us < 1000));
-    if (due && bench_frames > 1) {
-        ESP_LOGW(tag, "BENCH page %" PRIu32 " piece %" PRIu32 " first=%u us frames=%u each=%u us area=%u%%", page,
-                 pages()[page].piece, bench_first, bench_frames, bench_us / (bench_frames - 1),
-                 (unsigned)(bench_area / (bench_frames - 1) / (P4_UI_WIDTH * P4_UI_HEIGHT / 100)));
+    static unsigned bench_frames, bench_us, bench_first, bench_area, bench_at, bench_move, bench_crc;
+    const bool due = page_at && bench_frames == BENCH_FRAMES;
+    if (due) {
+        const unsigned n = BENCH_FRAMES - 1;
+        const p4_svg_draw_bench_t t = p4_svg_draw_bench;
+        ESP_LOGW(tag, "BENCH page %" PRIu32 " piece %" PRIu32 " first=%u each=%u move=%u begin=%u own=%u help=%u wait=%u "
+                 "scanout=%u rotate=%u us area=%u%% crc=%08x,%08x", page, pages()[page].piece, bench_first, bench_us / n,
+                 bench_move / n, t.begin / n, t.own / n, t.help / n, t.wait / n, t.scanout / n, t.rotate / n,
+                 (unsigned)(bench_area / n / (P4_UI_WIDTH * P4_UI_HEIGHT / 100)), bench_crc,
+                 (unsigned)esp_rom_crc32_le(0, (const uint8_t *)pixels, P4_UI_WIDTH * P4_UI_HEIGHT * 2));
         extern unsigned p4_svg_draw_stack[2];
         ESP_LOGW(tag, "STACK never used: %u, %u", p4_svg_draw_stack[0], p4_svg_draw_stack[1]);
     }
     if (due) {
         /* the last frame: all the changes since the first one, drawn piece by piece */
         print_tiles("LATER", bench_at, pixels);
-        bench_frames = bench_us = bench_area = 0;
+        bench_frames = bench_us = bench_area = bench_move = 0;
+    } else if (bench_frames == 1) {
+        p4_svg_draw_bench = (p4_svg_draw_bench_t){0}; /* the first frame is counted apart */
     }
 #else
     const bool due = page_at && now - page_at >= (int64_t)pages()[page].show_ms * 1000;
@@ -311,7 +319,7 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
     }
     float at = (float)(now - page_at) / 1000;
 #ifdef GUITION_SIGNAGE_BENCH
-    bench_at = page_at == now ? BENCH_FIRST_MS : (unsigned)at;
+    bench_at = BENCH_FIRST_MS + bench_frames * BENCH_STEP_MS;
     at = bench_at;
 #endif
     if (signage->timeline.track_count) {
@@ -319,6 +327,9 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
         svg_anim_step(&signage->timeline, at, page_at == now, true, packet, sizeof(packet),
                       apply, NULL);
     }
+#ifdef GUITION_SIGNAGE_BENCH
+    const unsigned moved = (unsigned)(esp_timer_get_time() - now);
+#endif
     if (fresh) {
         svg_renderer_invalidate(&signage->renderer);
     }
@@ -328,9 +339,11 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
     const unsigned spent = (unsigned)(esp_timer_get_time() - now);
     if (bench_frames++) {
         bench_us += spent;
+        bench_move += moved;
         bench_area += changed->w * changed->h;
     } else {
         bench_first = spent;
+        bench_crc = esp_rom_crc32_le(0, (const uint8_t *)pixels, P4_UI_WIDTH * P4_UI_HEIGHT * 2);
         print_tiles("TILES", bench_at, pixels);
     }
 #endif

@@ -15,6 +15,10 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "p4_panel.h"
+#ifdef GUITION_SIGNAGE_BENCH
+#include "esp_timer.h"
+#include "p4_svg_draw.h"
+#endif
 
 enum { WIDTH = P4_UI_HEIGHT, HEIGHT = P4_UI_WIDTH, FRAME_BYTES = WIDTH * HEIGHT * 2, QUEUE_SIZE = 3,
        RESET_PIN = 5, BACKLIGHT_PIN = 23 };
@@ -164,7 +168,14 @@ static panel_ui_rect_t whole_ppa_units(panel_ui_rect_t area)
 
 static esp_err_t present_ui_change(panel_ui_rect_t changed)
 {
+#ifdef GUITION_SIGNAGE_BENCH
+    int64_t timed = esp_timer_get_time();
+#endif
     ESP_RETURN_ON_ERROR(wait_for_scanout(), TAG, "Previous LCD frame");
+#ifdef GUITION_SIGNAGE_BENCH
+    p4_svg_draw_bench.scanout += (unsigned)(esp_timer_get_time() - timed);
+    timed = esp_timer_get_time();
+#endif
     const panel_ui_rect_t full = { 0, 0, P4_UI_WIDTH, P4_UI_HEIGHT };
     /* Each scanout buffer last held a different UI frame. Reapply the prior change too. */
     const panel_ui_rect_t region = partial_ui_active ?
@@ -181,6 +192,9 @@ static esp_err_t present_ui_change(panel_ui_rect_t changed)
         .mode = PPA_TRANS_MODE_BLOCKING,
     };
     ESP_RETURN_ON_ERROR(ppa_do_scale_rotate_mirror(ppa, &transform), TAG, "PPA UI region");
+#ifdef GUITION_SIGNAGE_BENCH
+    p4_svg_draw_bench.rotate += (unsigned)(esp_timer_get_time() - timed);
+#endif
     ESP_RETURN_ON_ERROR(submit_frame(back, y, y + region.width), TAG, "Present UI");
     // Even a full catch-up leaves only this change missing from the old front buffer.
     previous_ui_change = changed;
