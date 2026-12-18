@@ -1,0 +1,20 @@
+<svg viewBox="0 0 400 220">
+<defs>
+<radialGradient id="c-glow" gradientUnits="userSpaceOnUse" cx="212" cy="126" r="64"><stop offset="0" stop-color="#F0B030" stop-opacity=".5"/><stop offset="1" stop-color="#F0B030" stop-opacity="0"/></radialGradient>
+<linearGradient id="c-solder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8EEF8"/><stop offset="1" stop-color="#93A0B6"/></linearGradient>
+</defs>
+<rect x="20" y="58" width="360" height="124" rx="8" fill="#1B3A2C"/>
+<rect x="36" y="168" width="328" height="7" fill="#C98B4B" opacity=".5"/>
+<rect x="150" y="124" width="120" height="34" rx="4" fill="#C98B4B"/>
+<rect x="150" y="124" width="120" height="6" fill="#E2A85C" opacity=".8"/>
+<path d="M208,58 L208,150" stroke="#B9C4D6" stroke-width="7" stroke-linecap="round"/>
+<circle cx="212" cy="126" r="58" fill="url(#c-glow)"><animate attributeName="opacity" values="1;.5;.85;.6;1" dur="4.6s" repeatCount="indefinite"/></circle>
+<g transform="translate(210,124)">
+<g>
+<circle cx="0" cy="-20" r="20" fill="url(#c-solder)"/>
+<ellipse cx="-7" cy="-27" rx="7" ry="3" fill="#FFFFFF" opacity=".7"/>
+<animateTransform attributeName="transform" type="scale" values="0.75,0.9; 1,1; 1.8,0.55; 2.35,0.45; 2.35,0.45; 0.75,0.9" keyTimes="0;.15;.42;.6;.88;1" dur="6s" repeatCount="indefinite"/>
+</g>
+</g>
+<text x="200" y="202" font-size="20" fill="#F0B030" text-anchor="middle">はんだは両方の金属にぬれて、のびる</text>
+</svg>

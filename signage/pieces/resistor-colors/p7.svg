@@ -1,0 +1,71 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<linearGradient id="bodyg7" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#d6e8f5"/><stop offset=".45" stop-color="#a9c7de"/><stop offset="1" stop-color="#6e8ead"/>
+</linearGradient>
+<radialGradient id="h7" gradientUnits="userSpaceOnUse" cx="400" cy="374" r="170">
+<stop offset="0" stop-color="#9CF5AE" stop-opacity=".16"/><stop offset="1" stop-color="#0C1E2E" stop-opacity="0"/>
+</radialGradient>
+<clipPath id="bc7"><path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z"/></clipPath>
+</defs>
+<text x="786" y="34" font-size="15" fill="#A99CC4" text-anchor="end" opacity=".8">7 / 8</text>
+<text x="400" y="100" font-size="30" fill="#F8F2FC" text-anchor="middle">5 本の帯を読む</text>
+<text x="400" y="130" font-size="18" fill="#A99CC4" text-anchor="middle">数字が 3 本に増えて、倍率と許容差が続く</text>
+
+<g transform="translate(400 190) scale(1.2)">
+<line x1="-72" y1="0" x2="-165" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<line x1="72" y1="0" x2="165" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="url(#bodyg7)"/>
+<g clip-path="url(#bc7)">
+<rect x="-66.5" y="-30" width="13" height="60" fill="#7a3d12"/>
+<rect x="-41.5" y="-30" width="13" height="60" fill="#14141c"/>
+<rect x="-16.5" y="-30" width="13" height="60" fill="#14141c"/>
+<rect x="8.5" y="-30" width="13" height="60" fill="#e0392c"/>
+<rect x="53.5" y="-30" width="13" height="60" fill="#7a3d12"/>
+<path d="M -67.5 -28.7 L -65.6 -29.3 L -63.8 -29.7 L -61.9 -29.9 L -60.0 -30.0 L -58.1 -30.0 L -56.2 -29.8 L -54.4 -29.6 L -52.5 -29.3 L -52.5 29.3 L -54.4 29.6 L -56.2 29.8 L -58.1 30.0 L -60.0 30.0 L -61.9 29.9 L -63.8 29.7 L -65.6 29.3 L -67.5 28.7 Z" fill="none" stroke="#F8F2FC" stroke-width="3" opacity="0">
+<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.06;0.08;0.184;0.204;1" dur="9s" repeatCount="indefinite"/></path>
+<path d="M -42.5 -26.3 L -40.6 -25.8 L -38.8 -25.4 L -36.9 -25.1 L -35.0 -25.0 L -33.1 -25.0 L -31.2 -25.0 L -29.4 -25.0 L -27.5 -25.0 L -27.5 25.0 L -29.4 25.0 L -31.2 25.0 L -33.1 25.0 L -35.0 25.0 L -36.9 25.1 L -38.8 25.4 L -40.6 25.8 L -42.5 26.3 Z" fill="none" stroke="#F8F2FC" stroke-width="3" opacity="0">
+<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.204;0.224;0.328;0.348;1" dur="9s" repeatCount="indefinite"/></path>
+<path d="M -17.5 -25.0 L -2.5 -25.0 L -2.5 25.0 L -17.5 25.0 Z" fill="none" stroke="#F8F2FC" stroke-width="3" opacity="0">
+<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.348;0.368;0.472;0.492;1" dur="9s" repeatCount="indefinite"/></path>
+<path d="M 7.5 -25.0 L 22.5 -25.0 L 22.5 25.0 L 7.5 25.0 Z" fill="none" stroke="#F8F2FC" stroke-width="3" opacity="0">
+<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.492;0.512;0.616;0.636;1" dur="9s" repeatCount="indefinite"/></path>
+<path d="M 52.5 -29.3 L 54.4 -29.6 L 56.2 -29.8 L 58.1 -30.0 L 60.0 -30.0 L 61.9 -29.9 L 63.8 -29.7 L 65.6 -29.3 L 67.5 -28.7 L 67.5 28.7 L 65.6 29.3 L 63.8 29.7 L 61.9 29.9 L 60.0 30.0 L 58.1 30.0 L 56.2 29.8 L 54.4 29.6 L 52.5 29.3 Z" fill="none" stroke="#F8F2FC" stroke-width="3" opacity="0">
+<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.636;0.656;0.76;0.78;1" dur="9s" repeatCount="indefinite"/></path>
+</g>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="none" stroke="#5b7b9e" stroke-width="1.2" opacity=".55"/>
+</g>
+
+<g stroke="#A99CC4" stroke-width="2" opacity=".75">
+<path d="M 328 226 L 262 256"/>
+<path d="M 358 220 L 304 256"/>
+<path d="M 388 220 L 346 256"/>
+<path d="M 418 220 L 414 256"/>
+<path d="M 472 226 L 532 256"/></g>
+
+<g fill="#122C3E" stroke="#2F6175" stroke-width="1.2">
+<rect x="243" y="256" width="38" height="46" rx="9"/>
+<rect x="285" y="256" width="38" height="46" rx="9"/>
+<rect x="327" y="256" width="38" height="46" rx="9"/>
+<rect x="385" y="256" width="58" height="46" rx="10"/>
+<rect x="504" y="256" width="56" height="46" rx="10"/>
+</g>
+<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.06;0.08;0.184;0.204;1" dur="9s" repeatCount="indefinite"/><rect x="243" y="256" width="38" height="46" rx="10" fill="none" stroke="#9CF5AE" stroke-width="3"/></g>
+<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.204;0.224;0.328;0.348;1" dur="9s" repeatCount="indefinite"/><rect x="285" y="256" width="38" height="46" rx="10" fill="none" stroke="#9CF5AE" stroke-width="3"/></g>
+<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.348;0.368;0.472;0.492;1" dur="9s" repeatCount="indefinite"/><rect x="327" y="256" width="38" height="46" rx="10" fill="none" stroke="#9CF5AE" stroke-width="3"/></g>
+<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.492;0.512;0.616;0.636;1" dur="9s" repeatCount="indefinite"/><rect x="385" y="256" width="58" height="46" rx="10" fill="none" stroke="#9CF5AE" stroke-width="3"/></g>
+<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.636;0.656;0.76;0.78;1" dur="9s" repeatCount="indefinite"/><rect x="504" y="256" width="56" height="46" rx="10" fill="none" stroke="#9CF5AE" stroke-width="3"/></g>
+<g text-anchor="middle" fill="#9CF5AE">
+<text x="262" y="286" font-size="22">1</text>
+<text x="304" y="286" font-size="22">0</text>
+<text x="346" y="286" font-size="22">0</text>
+<text x="414" y="286" font-size="20">×100</text>
+<text x="532" y="286" font-size="20" fill="#F0B030">±1%</text>
+</g>
+
+<rect x="243" y="312" width="122" height="1.5" opacity=".3" fill="#9CF5AE"/>
+<text x="400" y="342" font-size="18" fill="#D2C6E4" text-anchor="middle">100 に ×100 をかける</text>
+<text x="400" y="390" font-size="34" fill="#9CF5AE" text-anchor="middle">= 10 kΩ ±1%<animate attributeName="opacity" values=".35;.35;1;1" keyTimes="0;.78;.83;1" dur="9s" repeatCount="indefinite"/></text>
+
+<text x="400" y="448" font-size="18" fill="#A99CC4" text-anchor="middle">±1% などの、精度の高い抵抗に多い</text>
+</svg>

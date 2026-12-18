@@ -1,0 +1,64 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<linearGradient id="bodyg5" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#e8d4ab"/><stop offset=".45" stop-color="#d9c199"/><stop offset="1" stop-color="#a98f60"/>
+</linearGradient>
+<radialGradient id="h5" gradientUnits="userSpaceOnUse" cx="400" cy="374" r="170">
+<stop offset="0" stop-color="#9CF5AE" stop-opacity=".16"/><stop offset="1" stop-color="#0C1E2E" stop-opacity="0"/>
+</radialGradient>
+<clipPath id="bc5"><path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z"/></clipPath>
+</defs>
+<text x="786" y="34" font-size="15" fill="#A99CC4" text-anchor="end" opacity=".8">5 / 8</text>
+<text x="400" y="100" font-size="30" fill="#F8F2FC" text-anchor="middle">4 本の帯を読む</text>
+<text x="400" y="130" font-size="18" fill="#A99CC4" text-anchor="middle">左から、数字・数字・倍率・許容差</text>
+
+<g transform="translate(400 190) scale(1.2)">
+<line x1="-72" y1="0" x2="-165" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<line x1="72" y1="0" x2="165" y2="0" stroke="#A99CC4" stroke-width="15" stroke-linecap="round"/>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="url(#bodyg5)"/>
+<g clip-path="url(#bc5)">
+<rect x="-68" y="-30" width="16" height="60" fill="#7a3d12"/>
+<rect x="-36" y="-30" width="16" height="60" fill="#14141c"/>
+<rect x="-4" y="-30" width="16" height="60" fill="#e0392c"/>
+<rect x="52" y="-30" width="16" height="60" fill="#d6a51f"><animate attributeName="fill" values="#d6a51f;#f2c449;#d6a51f" dur="3.8s" repeatCount="indefinite"/></rect>
+<path d="M -69.0 -28.0 L -66.8 -29.0 L -64.5 -29.6 L -62.2 -29.9 L -60.0 -30.0 L -57.8 -29.9 L -55.5 -29.8 L -53.2 -29.4 L -51.0 -28.9 L -51.0 28.9 L -53.2 29.4 L -55.5 29.8 L -57.8 29.9 L -60.0 30.0 L -62.2 29.9 L -64.5 29.6 L -66.8 29.0 L -69.0 28.0 Z" fill="none" stroke="#F8F2FC" stroke-width="3" opacity="0">
+<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.06;0.08;0.22;0.24;1" dur="9s" repeatCount="indefinite"/></path>
+<path d="M -37.0 -25.2 L -34.8 -25.0 L -32.5 -25.0 L -30.2 -25.0 L -28.0 -25.0 L -25.8 -25.0 L -23.5 -25.0 L -21.2 -25.0 L -19.0 -25.0 L -19.0 25.0 L -21.2 25.0 L -23.5 25.0 L -25.8 25.0 L -28.0 25.0 L -30.2 25.0 L -32.5 25.0 L -34.8 25.0 L -37.0 25.2 Z" fill="none" stroke="#F8F2FC" stroke-width="3" opacity="0">
+<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.24;0.26;0.4;0.42;1" dur="9s" repeatCount="indefinite"/></path>
+<path d="M -5.0 -25.0 L 13.0 -25.0 L 13.0 25.0 L -5.0 25.0 Z" fill="none" stroke="#F8F2FC" stroke-width="3" opacity="0">
+<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.42;0.44;0.58;0.6;1" dur="9s" repeatCount="indefinite"/></path>
+<path d="M 51.0 -28.9 L 53.2 -29.4 L 55.5 -29.8 L 57.8 -29.9 L 60.0 -30.0 L 62.2 -29.9 L 64.5 -29.6 L 66.8 -29.0 L 69.0 -28.0 L 69.0 28.0 L 66.8 29.0 L 64.5 29.6 L 62.2 29.9 L 60.0 30.0 L 57.8 29.9 L 55.5 29.8 L 53.2 29.4 L 51.0 28.9 Z" fill="none" stroke="#F8F2FC" stroke-width="3" opacity="0">
+<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.6;0.62;0.76;0.78;1" dur="9s" repeatCount="indefinite"/></path>
+</g>
+<path d="M -80 0 C -80 -21 -73 -30 -60 -30 C -48 -30 -44 -25 -34 -25 L 34 -25 C 44 -25 48 -30 60 -30 C 73 -30 80 -21 80 0 C 80 21 73 30 60 30 C 48 30 44 25 34 25 L -34 25 C -44 25 -48 30 -60 30 C -73 30 -80 21 -80 0 Z" fill="none" stroke="#8a6f42" stroke-width="1.2" opacity=".5"/>
+</g>
+
+<g stroke="#A99CC4" stroke-width="2" opacity=".75">
+<path d="M 328 226 L 264 256"/>
+<path d="M 366 220 L 334 256"/>
+<path d="M 405 220 L 404 256"/>
+<path d="M 472 226 L 534 256"/></g>
+
+<g fill="#122C3E" stroke="#2F6175" stroke-width="1.2">
+<rect x="235" y="256" width="58" height="46" rx="10"/>
+<rect x="305" y="256" width="58" height="46" rx="10"/>
+<rect x="375" y="256" width="58" height="46" rx="10"/>
+<rect x="505" y="256" width="58" height="46" rx="10"/>
+</g>
+<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.06;0.08;0.22;0.24;1" dur="9s" repeatCount="indefinite"/><rect x="235" y="256" width="58" height="46" rx="10" fill="none" stroke="#9CF5AE" stroke-width="3"/></g>
+<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.24;0.26;0.4;0.42;1" dur="9s" repeatCount="indefinite"/><rect x="305" y="256" width="58" height="46" rx="10" fill="none" stroke="#9CF5AE" stroke-width="3"/></g>
+<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.42;0.44;0.58;0.6;1" dur="9s" repeatCount="indefinite"/><rect x="375" y="256" width="58" height="46" rx="10" fill="none" stroke="#9CF5AE" stroke-width="3"/></g>
+<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.6;0.62;0.76;0.78;1" dur="9s" repeatCount="indefinite"/><rect x="505" y="256" width="58" height="46" rx="10" fill="none" stroke="#9CF5AE" stroke-width="3"/></g>
+<g text-anchor="middle" fill="#9CF5AE">
+<text x="264" y="287" font-size="26">1</text>
+<text x="334" y="287" font-size="26">0</text>
+<text x="404" y="286" font-size="20">×100</text>
+<text x="534" y="286" font-size="20" fill="#F0B030">±5%</text>
+</g>
+
+<rect x="235" y="312" width="198" height="1.5" opacity=".3" fill="#9CF5AE"/>
+<text x="400" y="342" font-size="18" fill="#D2C6E4" text-anchor="middle">10 に ×100 をかける</text>
+<text x="400" y="390" font-size="34" fill="#9CF5AE" text-anchor="middle">= 1 kΩ ±5%<animate attributeName="opacity" values=".35;.35;1;1" keyTimes="0;.78;.83;1" dur="9s" repeatCount="indefinite"/></text>
+
+<text x="400" y="448" font-size="18" fill="#A99CC4" text-anchor="middle">1000 Ω は 1 kΩ と書く</text>
+</svg>

@@ -1,0 +1,82 @@
+<svg viewBox="0 0 800 480">
+<rect x="0" y="0" width="800" height="480" fill="url(#deep)"/>
+
+<text x="36" y="60" font-size="28" fill="#F8F2FC">位置で形が決まる</text>
+
+<g stroke="#FFD9A0" stroke-width="2" opacity=".55" fill="none">
+<path d="M28,168 L212,168"/><path d="M24,250 L206,250"/><path d="M28,332 L212,332"/>
+<path d="M212,168 L196,158 M212,168 L196,178 M212,168 L196,168"/>
+<path d="M206,250 L190,240 M206,250 L190,260 M206,250 L190,250"/>
+<path d="M212,332 L196,322 M212,332 L196,342 M212,332 L196,332"/>
+<animate attributeName="opacity" values=".3;.6;.3" dur="4.6s" repeatCount="indefinite"/>
+</g>
+<text x="36" y="140" font-size="18" fill="#F0B030">太陽の光</text>
+
+<g fill="none" stroke="#3D5288" stroke-width="1.6" opacity=".55" stroke-dasharray="4 8">
+<circle cx="430" cy="250" r="140"/>
+</g>
+
+<g>
+<circle cx="430" cy="250" r="30" fill="#2e6b9e"/>
+<ellipse cx="416" cy="238" rx="12" ry="7" fill="#9CF5AE" opacity=".7"/>
+<ellipse cx="442" cy="262" rx="14" ry="8" fill="#9CF5AE" opacity=".6"/>
+<circle cx="430" cy="250" r="30" fill="none" stroke="#3FA9E0" stroke-width="1.4" opacity=".9"/>
+<text x="430" y="300" font-size="16" fill="#F8F2FC" text-anchor="middle">地球</text>
+</g>
+
+<g fill="#FFE9C4"><animateMotion dur="21s" repeatCount="indefinite" path="M290,250 A140,140 0 1 0 570,250 A140,140 0 1 0 290,250"/><circle r="5"/><animate attributeName="opacity" values=".5;1;.5" dur="2.4s" repeatCount="indefinite"/></g>
+<g fill="#121d33" stroke="#3D5288" stroke-width="1.2">
+<circle cx="290" cy="250" r="26"/>
+<circle cx="290" cy="250" r="26" fill="none" stroke="#FFE9C4" stroke-width="1" opacity=".22"/>
+<circle cx="331" cy="349" r="26"/>
+<circle cx="430" cy="390" r="26"/>
+<circle cx="529" cy="349" r="26"/>
+<circle cx="570" cy="250" r="26"/>
+<circle cx="529" cy="151" r="26"/>
+<circle cx="430" cy="110" r="26"/>
+<circle cx="331" cy="151" r="26"/>
+</g>
+
+<path d="M331,323 A26,26 0 0 1 331,375 A20,26 0 0 0 331,323 Z" fill="#FFF1DB"/>
+<path d="M430,364 A26,26 0 0 1 430,416 L430,364 Z" fill="#FFF1DB"/>
+<path d="M529,323 A26,26 0 0 1 529,375 A10,26 0 0 1 529,323 Z" fill="#FFF1DB"/>
+<circle cx="570" cy="250" r="26" fill="#FFF1DB"/>
+<path d="M529,125 A26,26 0 0 0 529,177 A10,26 0 0 0 529,125 Z" fill="#FFF1DB"/>
+<path d="M430,84 A26,26 0 0 0 430,136 L430,84 Z" fill="#FFF1DB"/>
+<path d="M331,125 A26,26 0 0 0 331,177 A22,26 0 0 1 331,125 Z" fill="#FFF1DB"/>
+
+<g font-size="15" fill="#F8F2FC" text-anchor="middle">
+<text x="236" y="240">新月</text>
+<text x="331" y="392">三日月</text>
+<text x="430" y="432">上弦の月</text>
+<text x="529" y="392">凸月</text>
+<text x="570" y="292">満月</text>
+<text x="529" y="58">凸月</text>
+<text x="430" y="58">下弦の月</text>
+<text x="331" y="58">有明の月</text>
+</g>
+<g font-size="13" fill="#A99CC4" text-anchor="middle">
+<text x="236" y="260">月齢 0</text>
+<text x="331" y="410">月齢 3</text>
+<text x="430" y="450">月齢 7</text>
+<text x="529" y="410">月齢 10</text>
+<text x="570" y="310">月齢 15</text>
+<text x="529" y="76">月齢 20</text>
+<text x="430" y="76">月齢 22</text>
+<text x="331" y="76">月齢 26</text>
+</g>
+
+<g fill="none" stroke="#9CF5AE" stroke-width="2" opacity=".7" stroke-linecap="round">
+<path d="M198,367 A40,40 0 1 0 198,423"/>
+<path d="M189.3,425.3L198,423L195.7,431.7"/>
+</g>
+<text x="170" y="398" font-size="15" fill="#9CF5AE" text-anchor="middle">この順に</text>
+
+
+<text x="36" y="458" font-size="17" fill="#D2C6E4">月の形は、地球から見たもの</text>
+<g font-size="17" fill="#D2C6E4">
+<text x="616" y="204">光る半分のうち、</text>
+<text x="616" y="228">地球に向いた分が</text>
+<text x="616" y="252">月の形になる</text>
+</g>
+</svg>

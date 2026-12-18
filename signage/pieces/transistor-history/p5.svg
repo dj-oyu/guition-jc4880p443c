@@ -1,0 +1,24 @@
+<svg viewBox="0 0 400 220">
+<defs>
+<linearGradient id="m-gate" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8FA9C6"/><stop offset="1" stop-color="#C6D2E2"/></linearGradient>
+</defs>
+<rect x="60" y="120" width="280" height="60" rx="4" fill="#3FA9E0" opacity=".28" stroke="#4C3879"/>
+<rect x="60" y="108" width="280" height="12" fill="#CFE3F2" opacity=".85"/>
+<rect x="176" y="86" width="72" height="20" rx="3" fill="url(#m-gate)"/>
+<path d="M212,86 L212,58" stroke="#C6D2E2" stroke-width="3"/>
+<rect x="72" y="124" width="54" height="14" rx="3" fill="#FFB7D5" opacity=".9"/>
+<rect x="274" y="124" width="54" height="14" rx="3" fill="#FFB7D5" opacity=".9"/>
+<rect x="180" y="124" width="64" height="10" rx="3" fill="#9CF5AE" opacity="0"><animate attributeName="opacity" values="0;.7;.6;0" dur="3.6s" repeatCount="indefinite"/></rect>
+<g stroke="#9CF5AE" stroke-width="2" stroke-dasharray="4 5" opacity=".45">
+<path d="M196,100 L196,132 M212,100 L212,132 M228,100 L228,132"/>
+<animate attributeName="opacity" values=".45;.95;.7;.45" dur="3.6s" repeatCount="indefinite"/>
+</g>
+<circle r="2.2" fill="#F8F2FC"><animateMotion path="M99,131 C140,127 260,127 301,131" dur="3.2s" begin=".6s" repeatCount="indefinite"/></circle>
+<circle r="2" fill="#F8F2FC"><animateMotion path="M99,131 C140,127 260,127 301,131" dur="3.2s" begin="2s" repeatCount="indefinite"/></circle>
+<text x="200" y="34" font-size="14" fill="#F0B030" text-anchor="middle">電圧をかけると、膜の下だけに道が開く</text>
+<text x="212" y="54" font-size="12" fill="#A99CC4" text-anchor="middle">ゲートの電圧</text>
+<text x="332" y="117" font-size="11" fill="#1B1030" text-anchor="middle">酸化膜</text>
+<text x="99" y="196" font-size="12" fill="#D2C6E4" text-anchor="middle">ソース</text>
+<text x="301" y="196" font-size="12" fill="#D2C6E4" text-anchor="middle">ドレイン</text>
+<text x="200" y="212" font-size="11" fill="#A99CC4" text-anchor="middle">膜は nm の薄さ</text>
+</svg>

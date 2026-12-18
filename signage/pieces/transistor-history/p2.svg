@@ -1,0 +1,16 @@
+<svg viewBox="0 0 400 220">
+<rect x="64" y="132" width="272" height="52" rx="4" fill="#5A7690" opacity=".9" stroke="#4C3879"/>
+<path d="M64,132 L336,132" stroke="#C6D2E2" stroke-width="2" opacity=".7"/>
+<polygon points="192,64 216,64 204,126" fill="#A99CC4" opacity=".85"/>
+<polyline points="58,96 112,88 152,98 186,124" fill="none" stroke="#F0B030" stroke-width="3"/>
+<polyline points="342,96 296,88 246,98 216,124" fill="none" stroke="#F0B030" stroke-width="3"/>
+<circle cx="188" cy="129" r="2.8" fill="#F0B030"/><circle cx="216" cy="129" r="2.8" fill="#F0B030"/>
+<ellipse cx="202" cy="133" rx="26" ry="7" fill="#FFB7D5" opacity=".22"><animate attributeName="opacity" values=".22;.5;.3;.22" dur="3.2s" repeatCount="indefinite"/></ellipse>
+<g stroke="#C6D2E2" stroke-width="3"><path d="M40,158 L64,158 M336,158 L360,158"/></g>
+<text x="200" y="34" font-size="14" fill="#F0B030" text-anchor="middle">近い二つの金の点が、固体の中で増幅する</text>
+<text x="200" y="170" font-size="13" fill="#F8F2FC" text-anchor="middle">ゲルマニウム</text>
+<text x="310" y="56" font-size="12" fill="#A99CC4" text-anchor="middle">プラスチックのくさび</text>
+<path d="M256,196 L222,136" stroke="#A99CC4" stroke-width="1.4" opacity=".8"/>
+<text x="270" y="204" font-size="12" fill="#F0B030" text-anchor="middle">金の点</text>
+<text x="118" y="204" font-size="12" fill="#A99CC4" text-anchor="middle">しわの金箔</text>
+</svg>

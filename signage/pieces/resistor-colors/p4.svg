@@ -1,0 +1,40 @@
+<svg viewBox="0 0 800 480">
+<text x="786" y="34" font-size="15" fill="#A99CC4" text-anchor="end" opacity=".8">4 / 8</text>
+<text x="400" y="96" font-size="30" fill="#F8F2FC" text-anchor="middle">最後の 1 本は、許容差</text>
+<text x="400" y="126" font-size="18" fill="#A99CC4" text-anchor="middle">実際の値が、表示からどれだけずれてよいか</text>
+
+<g stroke="#5a6270" stroke-width="1">
+<rect x="84" y="176" width="30" height="16" rx="8" fill="#7a3d12"/>
+<rect x="84" y="240" width="30" height="16" rx="8" fill="#e0392c"/>
+<rect x="84" y="304" width="30" height="16" rx="8" fill="#2e9e56"/>
+<rect x="84" y="368" width="30" height="16" rx="8" fill="#2b6bd6"/>
+<rect x="446" y="176" width="30" height="16" rx="8" fill="#7a4bd0"/>
+<rect x="446" y="240" width="30" height="16" rx="8" fill="#d6a51f"><animate attributeName="fill" values="#d6a51f;#f2c449;#d6a51f" dur="3.4s" repeatCount="indefinite"/></rect>
+<rect x="446" y="304" width="30" height="16" rx="8" fill="#c6cbd4"/>
+<rect x="446" y="368" width="30" height="16" rx="8" fill="#122C3E"/>
+</g>
+
+<g font-size="18" fill="#D2C6E4">
+<text x="126" y="194">茶</text><text x="126" y="258">赤</text><text x="126" y="322">緑</text><text x="126" y="386">青</text>
+<text x="488" y="194">紫</text><text x="488" y="258">金</text><text x="488" y="322">銀</text><text x="488" y="386">帯なし</text>
+</g>
+
+<g font-size="24" text-anchor="end">
+<text x="360" y="196" fill="#9CF5AE">±1%</text>
+<text x="360" y="260" fill="#9CF5AE">±2%</text>
+<text x="360" y="324" fill="#9CF5AE">±0.5%</text>
+<text x="360" y="388" fill="#9CF5AE">±0.25%</text>
+<text x="714" y="196" fill="#9CF5AE">±0.1%</text>
+<text x="714" y="260" fill="#F0B030">±5%</text>
+<text x="714" y="324" fill="#F0B030">±10%</text>
+<text x="714" y="388" fill="#D2C6E4">±20%</text>
+</g>
+
+<g stroke="#2F6175" opacity=".5">
+<line x1="84" y1="202" x2="360" y2="202"/><line x1="446" y1="202" x2="714" y2="202"/>
+<line x1="84" y1="266" x2="360" y2="266"/><line x1="446" y1="266" x2="714" y2="266"/>
+<line x1="84" y1="330" x2="360" y2="330"/><line x1="446" y1="330" x2="714" y2="330"/>
+</g>
+
+<text x="400" y="440" font-size="18" fill="#A99CC4" text-anchor="middle">工作でよく見るのは、金の ±5% と茶の ±1%</text>
+</svg>

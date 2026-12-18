@@ -1,0 +1,57 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<radialGradient id="sg6" gradientUnits="userSpaceOnUse" cx="-90" cy="250" r="165"><stop offset="0" stop-color="#FFE8BC"/><stop offset=".6" stop-color="#FFB06A"/><stop offset="1" stop-color="#C96A3A"/></radialGradient>
+<radialGradient id="eg6" gradientUnits="userSpaceOnUse" cx="-90" cy="250" r="300"><stop offset="0" stop-color="#FFD9A0" stop-opacity=".4"/><stop offset="1" stop-color="#FFD9A0" stop-opacity="0"/></radialGradient>
+</defs>
+
+<rect x="0" y="0" width="800" height="480" fill="url(#deep)"/>
+<circle cx="-90" cy="250" r="300" fill="url(#eg6)" opacity=".75"/>
+<circle cx="-90" cy="250" r="165" fill="url(#sg6)"/>
+
+<text x="64" y="56" font-size="28" fill="#F8F2FC">満ち欠けは、地球の影ではない</text>
+
+<g stroke="#FFD9A0" stroke-width="1.6" fill="none" opacity=".35">
+<path d="M66,160 L640,134"/><path d="M70,250 L372,206"/><path d="M62,372 L680,372" stroke-dasharray="5 8" opacity=".8"/>
+<animate attributeName="opacity" values=".2;.45;.2" dur="4.8s" repeatCount="indefinite"/>
+</g>
+<text x="128" y="322" font-size="15" fill="#F0B030">太陽</text>
+
+<g>
+<circle cx="390" cy="200" r="26" fill="#2e6b9e"/>
+<ellipse cx="379" cy="190" rx="10" ry="6" fill="#9CF5AE" opacity=".7"/>
+<circle cx="390" cy="200" r="26" fill="none" stroke="#3FA9E0" stroke-width="1.2" opacity=".85"/>
+</g>
+
+<g>
+<circle cx="640" cy="140" r="46" fill="#121d33" stroke="#3D5288" stroke-width="1.3"/>
+<path d="M640,94 A46,46 0 0 0 640,186 L640,94 Z" fill="#FFF1DB"/>
+<circle cx="608" cy="128" r="7" fill="#EADFC4" opacity=".5"/>
+</g>
+
+<g stroke="#D2C6E4" stroke-width="1.4" fill="none">
+<path d="M412,178 Q520,150 612,168"/>
+<animate attributeName="opacity" values=".3;.7;.3" dur="3.2s" repeatCount="indefinite"/>
+</g>
+
+<text x="640" y="82" font-size="15" fill="#D2C6E4" text-anchor="middle">ふだんの形は、見る角度で変わる</text>
+
+<g fill="#24172b" opacity=".9">
+<path d="M414,340 L414,404 L716,372 Z"/>
+</g>
+<text x="520" y="344" font-size="14" fill="#A99CC4" text-anchor="middle">地球の影</text>
+
+<g>
+<circle cx="380" cy="372" r="32" fill="#2e6b9e"/>
+<ellipse cx="366" cy="360" rx="12" ry="7" fill="#9CF5AE" opacity=".7"/>
+<ellipse cx="392" cy="384" rx="13" ry="8" fill="#9CF5AE" opacity=".6"/>
+<circle cx="380" cy="372" r="32" fill="none" stroke="#3FA9E0" stroke-width="1.2" opacity=".85"/>
+</g>
+
+<g>
+<circle cx="620" cy="372" r="30" fill="#A65A42" stroke="#F0B030" stroke-width="1.6" opacity=".92"/>
+<circle cx="606" cy="362" r="6" fill="#8a4a35" opacity=".6"/>
+</g>
+<text x="620" y="426" font-size="17" fill="#F0B030" text-anchor="middle">月食</text>
+
+<text x="64" y="454" font-size="19" fill="#D2C6E4">一直線に並んで地球の影に入るのは、月食のときだけ</text>
+</svg>

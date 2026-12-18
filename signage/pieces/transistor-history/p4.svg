@@ -1,0 +1,17 @@
+<svg viewBox="0 0 400 220">
+<rect x="60" y="128" width="280" height="46" rx="4" fill="#5A7690" opacity=".9" stroke="#4C3879"/>
+<path d="M60,128 L340,128" stroke="#C6D2E2" stroke-width="2" opacity=".7"/>
+<polygon points="92,128 110,110 128,128" fill="#A99CC4" opacity=".85"/>
+<circle cx="102" cy="126" r="2" fill="#F0B030"/><circle cx="118" cy="126" r="2" fill="#F0B030"/>
+<polyline points="176,120 184,112 192,120 200,112 208,120 216,112 224,120" fill="none" stroke="#F0B030" stroke-width="2.6"/>
+<rect x="282" y="112" width="44" height="8" rx="2" fill="#C6D2E2" opacity=".9"/>
+<rect x="282" y="122" width="44" height="6" rx="2" fill="#FFB7D5" opacity=".8"/>
+<path d="M128,124 L176,124 M224,124 L282,124" stroke="#C6D2E2" stroke-width="2" opacity=".85"/>
+<circle r="2.2" fill="#FFB7D5"><animateMotion path="M104,124 L322,124" dur="5s" repeatCount="indefinite"/></circle>
+<circle r="2" fill="#FFB7D5"><animateMotion path="M104,124 L322,124" dur="5s" begin="2.2s" repeatCount="indefinite"/></circle>
+<g stroke="#C6D2E2" stroke-width="3"><path d="M44,146 L60,146 M340,146 L356,146"/></g>
+<text x="200" y="34" font-size="14" fill="#F0B030" text-anchor="middle">トランジスタと抵抗と容量 同じ棒の上</text>
+<text x="94" y="174" font-size="12" fill="#F8F2FC" text-anchor="middle">トランジスタ</text>
+<text x="200" y="174" font-size="12" fill="#F8F2FC" text-anchor="middle">抵抗</text>
+<text x="306" y="174" font-size="12" fill="#F8F2FC" text-anchor="middle">容量</text>
+</svg>

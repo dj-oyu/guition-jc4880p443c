@@ -1,0 +1,40 @@
+{
+ "title": "耐久テスト",
+ "about": "描画の重さを種類ごとに見せる、ベンチマーク用の 6 場面。グラデーション、ぼかし、曲線、まとめた不透明度とマスク、ゆがみ、最後に全部。",
+ "tool": "robot_slides",
+ "input": {
+  "palette": "navy",
+  "pages": [
+   {
+    "name": "夕焼けの海",
+    "svg": "@p1.svg",
+    "seconds": 12
+   },
+   {
+    "name": "オーロラ",
+    "svg": "@p2.svg",
+    "seconds": 12
+   },
+   {
+    "name": "万華鏡",
+    "svg": "@p3.svg",
+    "seconds": 12
+   },
+   {
+    "name": "ステンドグラス",
+    "svg": "@p4.svg",
+    "seconds": 12
+   },
+   {
+    "name": "黒板の落書き",
+    "svg": "@p5.svg",
+    "seconds": 12
+   },
+   {
+    "name": "雨のネオン街",
+    "svg": "@p6.svg",
+    "seconds": 12
+   }
+  ]
+ }
+}

@@ -1,0 +1,52 @@
+{
+ "title": "月の満ち欠けは、なぜ起こるか",
+ "about": "月の満ち欠けが起こるしくみを、7 枚のスライドで見せる。",
+ "tool": "robot_slides",
+ "input": {
+  "palette": "navy",
+  "pages": [
+   {
+    "name": "title",
+    "say": "月の形は、なぜ変わる。",
+    "svg": "@p1.svg",
+    "seconds": 12
+   },
+   {
+    "name": "reflect",
+    "say": "月は、太陽の光をはね返す。",
+    "svg": "@p2.svg",
+    "seconds": 12
+   },
+   {
+    "name": "half",
+    "say": "光るのは、いつも半分。",
+    "svg": "@p3.svg",
+    "seconds": 11
+   },
+   {
+    "name": "orbit",
+    "say": "位置で、見える形が決まる。",
+    "svg": "@p4.svg",
+    "seconds": 16
+   },
+   {
+    "name": "cycle",
+    "say": "約 29.5 日で、ひと回り。",
+    "svg": "@p5.svg",
+    "seconds": 16
+   },
+   {
+    "name": "shadow",
+    "say": "地球の影に入るのは、月食。",
+    "svg": "@p6.svg",
+    "seconds": 13
+   },
+   {
+    "name": "tonight",
+    "say": "今夜の月は、どんな形？",
+    "svg": "@p7.svg",
+    "seconds": 12
+   }
+  ]
+ }
+}

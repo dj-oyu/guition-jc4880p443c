@@ -1,0 +1,9 @@
+{
+  "title": "灯台",
+  "about": "夜明け前の海で、灯台の光がゆっくりと一圈を掃き、寄せ波が静かにくり返される情景。",
+  "tool": "robot_draw",
+  "input": {
+    "palette": "navy",
+    "svg": "@p1.svg"
+  }
+}

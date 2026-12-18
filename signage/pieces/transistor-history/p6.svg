@@ -1,0 +1,19 @@
+<svg viewBox="0 0 400 220">
+<defs>
+<linearGradient id="city-deep" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33245A"/><stop offset=".6" stop-color="#20173A"/><stop offset="1" stop-color="#171228"/></linearGradient>
+</defs>
+<rect x="64" y="58" width="272" height="126" rx="10" fill="url(#city-deep)" stroke="#8B6FC0" stroke-width="2"/>
+<path d="M74,72H326 M74,86H326 M74,100H326 M74,114H326 M74,154H326 M74,168H326" stroke="#6E5896" stroke-width="1.2" opacity=".8"/>
+<path d="M78,66V176 M114,66V176 M150,66V176 M186,66V176 M262,66V176 M298,66V176 M322,66V176" stroke="#6E5896" stroke-width="1.2" opacity=".8"/>
+<rect x="74" y="130" width="252" height="14" rx="4" fill="#FFB7D5" opacity=".22"/>
+<rect x="226" y="66" width="14" height="110" rx="4" fill="#9B6BFF" opacity=".22"/>
+<g fill="#9B6BFF" opacity=".3">
+<rect x="82" y="76" width="26" height="22"/><rect x="194" y="70" width="24" height="20"/><rect x="266" y="100" width="26" height="22"/>
+</g>
+<circle r="2.4" fill="#F8F2FC"><animateMotion path="M78,137 L322,137" dur="4.4s" repeatCount="indefinite"/></circle>
+<circle r="2.4" fill="#FFB7D5"><animateMotion path="M78,137 L322,137" dur="4.4s" begin="1.6s" repeatCount="indefinite"/></circle>
+<circle r="2" fill="#9CF5AE"><animateMotion path="M78,137 L322,137" dur="5.6s" begin="3s" repeatCount="indefinite"/></circle>
+<circle r="2" fill="#F8F2FC"><animateMotion path="M233,66 L233,176" dur="5s" begin=".8s" repeatCount="indefinite"/></circle>
+<g stroke="#C6D2E2" stroke-width="3"><path d="M84,184 L84,204 M120,184 L120,204 M156,184 L156,204 M264,184 L264,204 M300,184 L300,204 M336,184 L336,204"/></g>
+<text x="200" y="34" font-size="14" fill="#F0B030" text-anchor="middle">門を詰め込んだパターン 小さな町の空撮のよう</text>
+</svg>

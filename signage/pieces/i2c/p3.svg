@@ -1,0 +1,57 @@
+<svg viewBox="0 0 800 480">
+<rect x="0" y="0" width="800" height="480" fill="#0C1E2E"/>
+
+<text x="400" y="56" font-size="30" fill="#F8F2FC" text-anchor="middle">クロックを刻む</text>
+<text x="400" y="92" font-size="18" fill="#D2C6E4" text-anchor="middle">マスターが時計のリズムを作り、受け手は立ち上がりで読み取る。</text>
+
+<path d="M110,170 H770" fill="none" stroke="#3FA9E0" stroke-width="2" opacity=".18"/>
+<path d="M110,286 H770" fill="none" stroke="#9CF5AE" stroke-width="2" opacity=".14"/>
+
+<path d="M150,118 V370 M238,118 V370 M326,118 V370 M414,118 V370 M502,118 V370 M590,118 V370 M678,118 V370" fill="none" stroke="#2F6175" stroke-width="1.4" opacity=".35"/>
+
+<g fill="none" stroke-linecap="round">
+<path d="M110,170 H150 V226 H194 V170 H238 V226 H282 V170 H326 V226 H370 V170 H414 V226 H458 V170 H502 V226 H546 V170 H590 V226 H634 V170 H678 V226 H722 V170 H770" stroke="#3FA9E0" stroke-width="3.4"/>
+<path d="M110,286 H326 V342 H770" stroke="#9CF5AE" stroke-width="3.4"/>
+</g>
+
+<g><animate attributeName="opacity" values="0;0;.95;.35;0" keyTimes="0;.42;.5;.62;1" dur="8s" repeatCount="indefinite"/>
+<circle cx="326" cy="314" r="9" fill="none" stroke="#F0B030" stroke-width="2"><animate attributeName="r" values="7;7;28;32;7" keyTimes="0;.42;.5;.56;1" dur="8s" repeatCount="indefinite"/></circle>
+<text x="340" y="256" font-size="19" fill="#F0B030">クロックが低い間に変わる</text>
+</g>
+
+<g><animateTransform attributeName="transform" type="translate" values="150,0;150,0;762,0;762,0;150,0" keyTimes="0;.06;.88;.96;1" dur="8s" repeatCount="indefinite"/>
+<animate attributeName="opacity" values="0;0;.9;.25;0;0" keyTimes="0;.04;.1;.86;.94;1" dur="8s" repeatCount="indefinite"/>
+<path d="M0,124 L0,362" fill="none" stroke="#F0B030" stroke-width="2" opacity=".85"/>
+<circle cx="0" cy="198" r="5" fill="#F0B030"/><circle cx="0" cy="198" r="13" fill="#F0B030" opacity=".25"/>
+</g>
+
+<g stroke="#D2C6E4" stroke-width="2.4" opacity=".8" fill="none">
+<path d="M118,396 L118,286"/><path d="M136,396 L136,170"/>
+</g>
+<circle cx="118" cy="286" r="4.4" fill="#9CF5AE"/>
+<circle cx="136" cy="170" r="4.4" fill="#3FA9E0"><animate attributeName="opacity" values="1;.35;1" dur="1.2s" repeatCount="indefinite"/></circle>
+<rect x="74" y="396" width="86" height="48" rx="7" fill="#22374e" stroke="#2F6175"/>
+<circle cx="90" cy="412" r="3.6" fill="#F0B030"><animate attributeName="opacity" values="1;.15;1" dur=".6s" repeatCount="indefinite"/></circle>
+<text x="117" y="436" font-size="16" fill="#F8F2FC" text-anchor="middle">マスター</text>
+
+<g opacity=".5" stroke="#D2C6E4" stroke-width="2" fill="none">
+<path d="M308,376 L308,286"/><path d="M326,376 L326,170"/>
+<path d="M490,376 L490,286"/><path d="M508,376 L508,170"/>
+<path d="M654,376 L654,286"/><path d="M672,376 L672,170"/>
+</g>
+<g fill="#9CF5AE" opacity=".8">
+<circle cx="308" cy="286" r="4"/><circle cx="490" cy="286" r="4"/><circle cx="654" cy="286" r="4"/>
+</g>
+<circle cx="326" cy="170" r="3.6" fill="#3FA9E0"><animate attributeName="opacity" values=".8;.3;.8" dur="1.2s" begin=".3s" repeatCount="indefinite"/></circle>
+<circle cx="508" cy="170" r="3.6" fill="#3FA9E0"><animate attributeName="opacity" values=".8;.3;.8" dur="1.2s" begin=".6s" repeatCount="indefinite"/></circle>
+<circle cx="672" cy="170" r="3.6" fill="#3FA9E0"><animate attributeName="opacity" values=".8;.3;.8" dur="1.2s" begin=".9s" repeatCount="indefinite"/></circle>
+
+<rect x="274" y="376" width="68" height="44" rx="6" fill="#16273a" stroke="#2F6175"/>
+<text x="308" y="410" font-size="16" fill="#A99CC4" text-anchor="middle">センサー</text>
+<rect x="456" y="376" width="68" height="44" rx="6" fill="#16273a" stroke="#2F6175"/>
+<text x="490" y="410" font-size="16" fill="#A99CC4" text-anchor="middle">画面</text>
+<rect x="622" y="376" width="68" height="44" rx="6" fill="#16273a" stroke="#2F6175"/>
+<text x="656" y="410" font-size="16" fill="#A99CC4" text-anchor="middle">メモリ</text>
+
+<text x="400" y="466" font-size="17" fill="#A99CC4" text-anchor="middle">データが変わるのは、クロックが低い間だけ。高い間は動かない。</text>
+</svg>

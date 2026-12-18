@@ -1,0 +1,34 @@
+<svg viewBox="0 0 400 220">
+<defs>
+<radialGradient id="b-shine" gradientUnits="userSpaceOnUse" cx="296" cy="150" r="46"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".45"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+</defs>
+<rect x="34" y="170" width="140" height="26" fill="#B87A3E"/>
+<rect x="34" y="160" width="140" height="10" fill="#6E5433"/>
+<path d="M44,163 l8,3 M66,162 l9,4 M90,164 l8,3 M114,162 l9,4 M138,163 l8,3 M158,162 l7,4" stroke="#463522" stroke-width="2" opacity=".8"/>
+<g transform="translate(104,160)">
+<g>
+<circle cx="0" cy="-16" r="16" fill="#767E90"/>
+<ellipse cx="-6" cy="-22" rx="5" ry="2.4" fill="#98A1B2" opacity=".5"/>
+<animateTransform attributeName="transform" type="translate" values="0,0; -3,-6; 1,1; -2,-3; 0,0" keyTimes="0;.3;.55;.75;1" dur="2s" repeatCount="indefinite"/>
+</g>
+</g>
+<g stroke="#F0B030" stroke-width="2.4" fill="none">
+<path d="M62,146 L44,126 M146,146 L164,126"/>
+<path d="M44,126 L52,120 M44,126 L40,118" stroke-width="2"/>
+<path d="M164,126 L172,120 M164,126 L160,118" stroke-width="2"/>
+<animate attributeName="opacity" values=".85;.35;.85" dur="2s" repeatCount="indefinite"/>
+</g>
+<text x="104" y="32" font-size="20" fill="#FF6A55" text-anchor="middle">膜があると弾かれる</text>
+<rect x="226" y="170" width="140" height="26" fill="#B87A3E"/>
+<rect x="226" y="163" width="140" height="7" fill="#FFB7D5" opacity=".5"/>
+<g transform="translate(296,163)">
+<g>
+<circle cx="0" cy="-20" r="20" fill="#CDD6E6"/>
+<ellipse cx="-7" cy="-27" rx="7" ry="3" fill="#FFFFFF" opacity=".8"/>
+<animateTransform attributeName="transform" type="scale" values="0.85,1.1; 0.85,1.1; 1.7,0.6; 2.6,0.42; 2.6,0.42; 0.85,1.1" keyTimes="0;.16;.4;.6;.88;1" dur="6s" repeatCount="indefinite"/>
+</g>
+</g>
+<circle cx="296" cy="150" r="40" fill="url(#b-shine)"><animate attributeName="opacity" values=".9;.5;.8;.55;.9" dur="5s" repeatCount="indefinite"/></circle>
+<path d="M240,176 L252,166 M352,176 L340,166" stroke="#FFB7D5" stroke-width="2" opacity=".6"/>
+<text x="296" y="32" font-size="20" fill="#9CF5AE" text-anchor="middle">膜を除けば広がる</text>
+</svg>

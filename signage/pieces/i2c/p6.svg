@@ -1,0 +1,59 @@
+<svg viewBox="0 0 800 480">
+<rect x="0" y="0" width="800" height="480" fill="#0C1E2E"/>
+
+<text x="400" y="56" font-size="30" fill="#F8F2FC" text-anchor="middle">データを書く</text>
+<text x="400" y="92" font-size="18" fill="#D2C6E4" text-anchor="middle">アドレスのあと、データのbyteが同じリズムで流れる。</text>
+
+<path d="M110,170 H770" fill="none" stroke="#3FA9E0" stroke-width="2" opacity=".18"/>
+<path d="M110,286 H770" fill="none" stroke="#9CF5AE" stroke-width="2" opacity=".14"/>
+
+<path d="M150,118 V370 M224,118 V370 M298,118 V370 M372,118 V370 M446,118 V370 M520,118 V370 M594,118 V370 M668,118 V370 M742,118 V370" fill="none" stroke="#2F6175" stroke-width="1.4" opacity=".35"/>
+
+<g fill="none" stroke-linecap="round">
+<path d="M110,170 H150 V226 H187 V170 H224 V226 H261 V170 H298 V226 H335 V170 H372 V226 H409 V170 H446 V226 H483 V170 H520 V226 H557 V170 H594 V226 H631 V170 H668 V226 H705 V170 H742" stroke="#3FA9E0" stroke-width="3.4"/>
+<path d="M110,342 H150 V286 H224 V342 H298 V286 H372 V342 H594 V286 H742" stroke="#9CF5AE" stroke-width="3.4"/>
+</g>
+
+<g fill="#F0B030" opacity=".75" text-anchor="middle" font-size="22">
+<text x="187" y="258">1</text><text x="261" y="258">0</text><text x="335" y="258">1</text><text x="409" y="258">0</text><text x="483" y="258">0</text><text x="557" y="258">0</text><text x="631" y="258">1</text><text x="705" y="258">1</text>
+</g>
+
+<text x="424" y="124" font-size="17" fill="#F0B030" text-anchor="middle" opacity=".85">byte 0xA3 = 10100011</text>
+
+<g><animateTransform attributeName="transform" type="translate" values="150,0;150,0;738,0;738,0;150,0" keyTimes="0;.06;.84;.94;1" dur="10s" repeatCount="indefinite"/>
+<animate attributeName="opacity" values="0;0;.9;.25;0;0" keyTimes="0;.04;.1;.82;.96;1" dur="10s" repeatCount="indefinite"/>
+<path d="M0,124 L0,362" fill="none" stroke="#F0B030" stroke-width="2" opacity=".8"/>
+<circle cx="0" cy="198" r="5" fill="#F0B030"/><circle cx="0" cy="198" r="13" fill="#F0B030" opacity=".25"/>
+</g>
+
+<g stroke="#D2C6E4" stroke-width="2.4" opacity=".8" fill="none">
+<path d="M118,396 L118,286"/><path d="M136,396 L136,170"/>
+</g>
+<circle cx="118" cy="286" r="4.4" fill="#9CF5AE"><animate attributeName="opacity" values="1;.4;1" dur="1.6s" repeatCount="indefinite"/></circle><circle cx="136" cy="170" r="4.4" fill="#3FA9E0"/>
+<rect x="74" y="396" width="86" height="48" rx="7" fill="#22374e" stroke="#2F6175"/>
+<circle cx="90" cy="412" r="3.6" fill="#F0B030"><animate attributeName="opacity" values="1;.15;1" dur="1s" repeatCount="indefinite"/></circle>
+<text x="117" y="436" font-size="16" fill="#F8F2FC" text-anchor="middle">マスター</text>
+
+<g opacity=".45" stroke="#D2C6E4" stroke-width="2" fill="none">
+<path d="M308,376 L308,286"/><path d="M326,376 L326,170"/>
+<path d="M490,376 L490,286"/><path d="M508,376 L508,170"/>
+</g>
+<circle cx="326" cy="170" r="3.4" fill="#3FA9E0" opacity=".5"/><circle cx="508" cy="170" r="3.4" fill="#3FA9E0" opacity=".5"/>
+<circle cx="308" cy="286" r="4" fill="#9CF5AE" opacity=".35"/><circle cx="490" cy="286" r="4" fill="#9CF5AE" opacity=".35"/>
+<rect x="274" y="376" width="68" height="44" rx="6" fill="#14243a" stroke="#2F6175" opacity=".45"/>
+<text x="308" y="410" font-size="16" fill="#A99CC4" text-anchor="middle" opacity=".5">センサー</text>
+<rect x="456" y="376" width="68" height="44" rx="6" fill="#14243a" stroke="#2F6175" opacity=".45"/>
+<text x="490" y="410" font-size="16" fill="#A99CC4" text-anchor="middle" opacity=".5">画面</text>
+
+<g><animate attributeName="opacity" values=".4;.4;1;1;.4" keyTimes="0;.86;.9;.98;1" dur="10s" repeatCount="indefinite"/>
+<path d="M654,372 L654,286" stroke="#D2C6E4" stroke-width="2.2"/><path d="M672,372 L672,170" stroke="#D2C6E4" stroke-width="2.2"/>
+<circle cx="672" cy="170" r="3.6" fill="#3FA9E0"/>
+<rect x="622" y="372" width="68" height="48" rx="6" fill="#1d3348" stroke="#F0B030"/>
+</g>
+<circle cx="654" cy="286" r="4.4" fill="#9CF5AE"><animate attributeName="fill" calcMode="discrete" values="#9CF5AE;#9CF5AE;#F0B030;#F0B030;#9CF5AE" keyTimes="0;.84;.9;.98;1" dur="10s" repeatCount="indefinite"/></circle>
+<text x="656" y="394" font-size="16" fill="#F8F2FC" text-anchor="middle">メモリ</text>
+<text x="656" y="412" font-size="16" fill="#F0B030" text-anchor="middle">A3を記憶</text>
+<circle cx="654" cy="286" r="7" fill="none" stroke="#F0B030" stroke-width="2"><animate attributeName="r" values="6;6;24;28;6" keyTimes="0;.84;.9;.95;1" dur="10s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;0;.9;.3;0" keyTimes="0;.84;.9;.95;1" dur="10s" repeatCount="indefinite"/></circle>
+
+<text x="400" y="466" font-size="17" fill="#A99CC4" text-anchor="middle">読み取りのときは、同じ流れが反対向きに流れるだけ。</text>
+</svg>

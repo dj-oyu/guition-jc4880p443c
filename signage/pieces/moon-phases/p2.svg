@@ -1,0 +1,54 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<radialGradient id="sung" gradientUnits="userSpaceOnUse" cx="-96" cy="235" r="150"><stop offset="0" stop-color="#FFE8BC"/><stop offset=".55" stop-color="#FFB06A"/><stop offset="1" stop-color="#C96A3A"/></radialGradient>
+<radialGradient id="sunglow" gradientUnits="userSpaceOnUse" cx="-96" cy="235" r="320"><stop offset="0" stop-color="#FFD9A0" stop-opacity=".45"/><stop offset="1" stop-color="#FFD9A0" stop-opacity="0"/></radialGradient>
+<radialGradient id="moonhalo" gradientUnits="userSpaceOnUse" cx="430" cy="230" r="140"><stop offset="0" stop-color="#FFE9C4" stop-opacity=".26"/><stop offset="1" stop-color="#FFE9C4" stop-opacity="0"/></radialGradient>
+</defs>
+
+<rect x="0" y="0" width="800" height="480" fill="url(#deep)"/>
+<circle cx="-96" cy="235" r="320" fill="url(#sunglow)">
+<animate attributeName="opacity" values=".8;1;.8" dur="7s" repeatCount="indefinite"/>
+</circle>
+<circle cx="-96" cy="235" r="150" fill="url(#sung)"/>
+<path d="M4,124 A150,150 0 0 1 4,346" fill="none" stroke="#FFE8BC" stroke-width="4" opacity=".75">
+<animate attributeName="opacity" values=".5;.9;.5" dur="3.6s" repeatCount="indefinite"/>
+</path>
+
+<g fill="#FFD9A0" opacity=".16">
+<path d="M58,120 L342,168 344,268 52,330 Z"/>
+<animate attributeName="opacity" values=".1;.2;.1" dur="5s" repeatCount="indefinite"/>
+</g>
+
+<text x="96" y="96" font-size="16" fill="#F0B030">太陽の光</text>
+
+<circle cx="430" cy="230" r="130" fill="url(#moonhalo)" opacity=".8"/>
+<g>
+<circle cx="430" cy="230" r="80" fill="#17233f" stroke="#3D5288" stroke-width="1.4"/>
+<path d="M430,150 A80,80 0 0 0 430,310 L430,150 Z" fill="#FFF1DB"/>
+<circle cx="392" cy="206" r="11" fill="#EADFC4" opacity=".5"/>
+<circle cx="404" cy="262" r="7" fill="#EADFC4" opacity=".45"/>
+<circle cx="376" cy="238" r="5" fill="#EADFC4" opacity=".4"/>
+</g>
+<text x="430" y="352" font-size="15" fill="#D2C6E4" text-anchor="middle">月</text>
+
+<g fill="#FFE9C4" opacity=".15">
+<path d="M360,282 L374,298 L298,366 L272,346 Z"/>
+<animate attributeName="opacity" values=".1;.2;.1" dur="4s" repeatCount="indefinite"/>
+</g>
+
+<g fill="#FFF1DB">
+<g><animateMotion dur="4.6s" repeatCount="indefinite" path="M54,176 L372,286 M372,286 L274,371"/><animate attributeName="opacity" dur="4.6s" values="0;1;1;.12;.12;1;1;0" keyTimes="0;.06;.68;.72;.76;.8;.94;1" repeatCount="indefinite"/><circle r="4"/></g>
+<g><animateMotion dur="4.6s" begin="2.3s" repeatCount="indefinite" path="M54,262 L378,294 M378,294 L266,368"/><animate attributeName="opacity" dur="4.6s" begin="2.3s" values="0;1;1;.12;.12;1;1;0" keyTimes="0;.06;.66;.70;.74;.78;.94;1" repeatCount="indefinite"/><circle r="3.4"/></g>
+</g>
+
+<g>
+<circle cx="250" cy="390" r="30" fill="#2e6b9e"/>
+<ellipse cx="236" cy="378" rx="11" ry="7" fill="#9CF5AE" opacity=".7"/>
+<ellipse cx="258" cy="402" rx="13" ry="8" fill="#9CF5AE" opacity=".6"/>
+<circle cx="250" cy="390" r="30" fill="none" stroke="#3FA9E0" stroke-width="1.4" opacity=".8"/>
+</g>
+<text x="288" y="394" font-size="15" fill="#D2C6E4">地球（あなた）</text>
+
+<text x="64" y="66" font-size="30" fill="#F8F2FC">月は、自分で光らない</text>
+<text x="64" y="450" font-size="19" fill="#D2C6E4">月の面ではね返った太陽の光が、月明かりになる</text>
+</svg>

@@ -1,0 +1,27 @@
+<svg viewBox="0 0 400 220">
+<defs>
+<linearGradient id="d-good" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#EEF3FB"/><stop offset="1" stop-color="#9AA7BD"/></linearGradient>
+</defs>
+<line x1="200" y1="26" x2="200" y2="196" stroke="#7D3C48" stroke-width="2" opacity=".8"/>
+<text x="100" y="36" font-size="20" fill="#9CF5AE" text-anchor="middle">良い接合</text>
+<rect x="44" y="168" width="112" height="28" rx="3" fill="#C98B4B"/>
+<rect x="44" y="168" width="112" height="6" fill="#E2A85C" opacity=".8"/>
+<path d="M164,66 L116,134" stroke="#B9C4D6" stroke-width="6" stroke-linecap="round"/>
+<path d="M50,168 C54,140 74,124 104,124 C132,124 148,142 154,168 Z" fill="url(#d-good)"/>
+<g>
+<ellipse cx="88" cy="128" rx="14" ry="5.5" fill="#FFFFFF" opacity=".8"/>
+<animateTransform attributeName="transform" type="translate" values="-24,2; 34,-2; -24,2" dur="3.6s" repeatCount="indefinite"/>
+</g>
+<ellipse cx="126" cy="142" rx="8" ry="3.4" fill="#FFFFFF" opacity=".4"><animate attributeName="opacity" values=".4;.18;.4" dur="2.4s" repeatCount="indefinite"/></ellipse>
+<text x="300" y="36" font-size="20" fill="#F0B030" text-anchor="middle">悪い接合</text>
+<rect x="244" y="168" width="112" height="28" rx="3" fill="#C98B4B"/>
+<rect x="244" y="168" width="112" height="6" fill="#E2A85C" opacity=".8"/>
+<path d="M364,66 L312,144" stroke="#B9C4D6" stroke-width="6" stroke-linecap="round"/>
+<path d="M250,168 C252,150 258,144 268,142 C272,136 282,132 290,136 C294,128 306,126 314,134 C320,130 332,138 336,146 C342,142 348,152 352,168 Z" fill="#697182"/>
+<ellipse cx="304" cy="140" rx="20" ry="8" fill="#7A8294" opacity=".5"><animate attributeName="opacity" values=".5;.28;.5" dur="3.1s" repeatCount="indefinite"/></ellipse>
+<circle cx="288" cy="148" r="2.6" fill="#404858"/><circle cx="310" cy="144" r="2.6" fill="#404858"/><circle cx="326" cy="154" r="2.2" fill="#404858"/><circle cx="266" cy="156" r="2.2" fill="#404858"/><circle cx="296" cy="156" r="2" fill="#404858"/>
+<g stroke="#404858" stroke-width="1.8" fill="none">
+<path d="M306,134 L312,150 M318,142 L308,154"/>
+<animate attributeName="opacity" values="1;.35;1" dur="1.7s" repeatCount="indefinite"/>
+</g>
+</svg>
