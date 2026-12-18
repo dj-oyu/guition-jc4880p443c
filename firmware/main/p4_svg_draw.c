@@ -9,6 +9,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "p4_panel.h"
 
 /* The changed rectangles do not overlap, so any part of them can be drawn by
  * either core. They are cut into pieces of about the same area, and each core
@@ -32,15 +33,6 @@ static _Atomic bool failed;
 static svg_render_scratch_t *scratch[2];
 static SemaphoreHandle_t start, done;
 
-static void draw_pieces(svg_render_scratch_t *own)
-{
-    for (size_t i; (i = atomic_fetch_add(&next_piece, 1)) < piece_count;) {
-        if (!svg_renderer_render_rect(job, own, pieces[i])) {
-            atomic_store(&failed, true);
-        }
-    }
-}
-
 #ifdef GUITION_SIGNAGE_BENCH
 unsigned p4_svg_draw_stack[2]; /* bytes never used, of the caller and the helper */
 p4_svg_draw_bench_t p4_svg_draw_bench;
@@ -49,6 +41,16 @@ p4_svg_draw_bench_t p4_svg_draw_bench;
 #else
 #define TIMED(field, work) do { work; } while (0)
 #endif
+
+static void draw_pieces(svg_render_scratch_t *own)
+{
+    for (size_t i; (i = atomic_fetch_add(&next_piece, 1)) < piece_count;) {
+        TIMED(blocked[own != scratch[0]], panel_ui_wait_rows(pieces[i].y, pieces[i].h));
+        if (!svg_renderer_render_rect(job, own, pieces[i])) {
+            atomic_store(&failed, true);
+        }
+    }
+}
 
 static void help(void *context)
 {

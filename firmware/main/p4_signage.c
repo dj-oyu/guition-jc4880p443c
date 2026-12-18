@@ -280,13 +280,15 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
     const int64_t now = esp_timer_get_time();
 #ifdef GUITION_SIGNAGE_BENCH
     static unsigned bench_frames, bench_us, bench_first, bench_area, bench_at, bench_move, bench_crc;
+    static int64_t bench_start;
     const bool due = page_at && bench_frames == BENCH_FRAMES;
     if (due) {
         const unsigned n = BENCH_FRAMES - 1;
         const p4_svg_draw_bench_t t = p4_svg_draw_bench;
         ESP_LOGW(tag, "BENCH page %" PRIu32 " piece %" PRIu32 " first=%u each=%u move=%u begin=%u own=%u help=%u wait=%u "
-                 "scanout=%u rotate=%u us area=%u%% crc=%08x,%08x", page, pages()[page].piece, bench_first, bench_us / n,
+                 "scanout=%u rotate=%u period=%u blocked=%u,%u us area=%u%% crc=%08x,%08x", page, pages()[page].piece, bench_first, bench_us / n,
                  bench_move / n, t.begin / n, t.own / n, t.help / n, t.wait / n, t.scanout / n, t.rotate / n,
+                 (unsigned)(now - bench_start) / n, t.blocked[0] / n, t.blocked[1] / n,
                  (unsigned)(bench_area / n / (P4_UI_WIDTH * P4_UI_HEIGHT / 100)), bench_crc,
                  (unsigned)esp_rom_crc32_le(0, (const uint8_t *)pixels, P4_UI_WIDTH * P4_UI_HEIGHT * 2));
         extern unsigned p4_svg_draw_stack[2];
@@ -297,6 +299,7 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
         print_tiles("LATER", bench_at, pixels);
         bench_frames = bench_us = bench_area = bench_move = 0;
     } else if (bench_frames == 1) {
+        bench_start = now;
         p4_svg_draw_bench = (p4_svg_draw_bench_t){0}; /* the first frame is counted apart */
     }
 #else

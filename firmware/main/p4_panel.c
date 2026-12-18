@@ -11,6 +11,7 @@
 #include "esp_ldo_regulator.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -21,7 +22,11 @@
 #endif
 
 enum { WIDTH = P4_UI_HEIGHT, HEIGHT = P4_UI_WIDTH, FRAME_BYTES = WIDTH * HEIGHT * 2, QUEUE_SIZE = 3,
-       RESET_PIN = 5, BACKLIGHT_PIN = 23 };
+       RESET_PIN = 5, BACKLIGHT_PIN = 23,
+       STRIP = 32,       /* rows per event bit; see whole_ppa_units */
+       ROTATE_ROWS = 96, /* per PPA operation: 32 and 160 are as fast, all at once is slower */
+       ALL_STRIPS = (1 << P4_UI_HEIGHT / STRIP) - 1 };
+_Static_assert(ROTATE_ROWS % STRIP == 0 && P4_UI_HEIGHT % STRIP == 0, "whole strips");
 typedef struct { int command; const uint8_t *data; size_t size; unsigned delay_ms; } panel_command_t;
 #include "guition_st7701_init.inc"
 
@@ -39,6 +44,12 @@ static _Atomic esp_err_t ui_result;
 static ppa_client_handle_t ppa;
 static QueueHandle_t pending;
 static SemaphoreHandle_t refresh, finished;
+/* The rotate task turns a frame for the LCD while the panel task draws the next one into the same
+ * pixels, below the rows that are done. Between handed and presented the LCD state is the rotate task's. */
+static SemaphoreHandle_t handed, presented;
+static EventGroupHandle_t free_rows; /* a bit for each STRIP rows that may be drawn */
+static panel_ui_rect_t rotating;     /* the region of pixels to rotate */
+static bool frame_handed;            /* panel task: presented was not taken yet */
 static StaticSemaphore_t refresh_storage;
 static void *framebuffer[2];
 static uint16_t *pixels;
@@ -166,40 +177,92 @@ static panel_ui_rect_t whole_ppa_units(panel_ui_rect_t area)
                              (bottom < P4_UI_HEIGHT ? bottom : P4_UI_HEIGHT) - y };
 }
 
+void panel_ui_wait_rows(unsigned y, unsigned height)
+{
+    if (height && y < P4_UI_HEIGHT) {
+        const unsigned last = height < P4_UI_HEIGHT - y ? y + height : P4_UI_HEIGHT, end = (last + STRIP - 1) / STRIP;
+        xEventGroupWaitBits(free_rows, ((1u << end) - 1) & ~((1u << y / STRIP) - 1), pdFALSE, pdTRUE, portMAX_DELAY);
+    }
+}
+
+/* Waits until the frame given to the rotate task was submitted. */
+static void finish_frame(void)
+{
+    if (frame_handed) {
+        xSemaphoreTake(presented, portMAX_DELAY);
+        frame_handed = false;
+        if (atomic_load(&ui_result) != ESP_OK) {
+            partial_ui_active = false;
+        }
+    }
+}
+
 static esp_err_t present_ui_change(panel_ui_rect_t changed)
 {
 #ifdef GUITION_SIGNAGE_BENCH
-    int64_t timed = esp_timer_get_time();
+    const int64_t timed = esp_timer_get_time();
 #endif
+    finish_frame();
     ESP_RETURN_ON_ERROR(wait_for_scanout(), TAG, "Previous LCD frame");
 #ifdef GUITION_SIGNAGE_BENCH
     p4_svg_draw_bench.scanout += (unsigned)(esp_timer_get_time() - timed);
-    timed = esp_timer_get_time();
 #endif
     const panel_ui_rect_t full = { 0, 0, P4_UI_WIDTH, P4_UI_HEIGHT };
     /* Each scanout buffer last held a different UI frame. Reapply the prior change too. */
-    const panel_ui_rect_t region = partial_ui_active ?
-        whole_ppa_units(merge_ui_change(previous_ui_change, changed)) : full;
-    const unsigned back = 1 - front;
-    const unsigned y = P4_UI_WIDTH - region.x - region.width;
-    const ppa_srm_oper_config_t transform = {
-        .in = { .buffer = pixels, .pic_w = P4_UI_WIDTH, .pic_h = P4_UI_HEIGHT,
-                .block_offset_x = region.x, .block_offset_y = region.y,
-                .block_w = region.width, .block_h = region.height, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
-        .out = { .buffer = framebuffer[back], .buffer_size = FRAME_BYTES, .pic_w = WIDTH, .pic_h = HEIGHT,
-                 .block_offset_x = region.y, .block_offset_y = y, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
-        .scale_x = 1, .scale_y = 1, .rotation_angle = PPA_SRM_ROTATION_ANGLE_90,
-        .mode = PPA_TRANS_MODE_BLOCKING,
-    };
-    ESP_RETURN_ON_ERROR(ppa_do_scale_rotate_mirror(ppa, &transform), TAG, "PPA UI region");
-#ifdef GUITION_SIGNAGE_BENCH
-    p4_svg_draw_bench.rotate += (unsigned)(esp_timer_get_time() - timed);
-#endif
-    ESP_RETURN_ON_ERROR(submit_frame(back, y, y + region.width), TAG, "Present UI");
+    rotating = partial_ui_active ? whole_ppa_units(merge_ui_change(previous_ui_change, changed)) : full;
     // Even a full catch-up leaves only this change missing from the old front buffer.
     previous_ui_change = changed;
     partial_ui_active = true;
+    xEventGroupClearBits(free_rows, ALL_STRIPS);
+    frame_handed = true;
+    xSemaphoreGive(handed);
     return ESP_OK;
+}
+
+static esp_err_t rotate(unsigned back, panel_ui_rect_t part)
+{
+    const ppa_srm_oper_config_t transform = {
+        .in = { .buffer = pixels, .pic_w = P4_UI_WIDTH, .pic_h = P4_UI_HEIGHT,
+                .block_offset_x = part.x, .block_offset_y = part.y,
+                .block_w = part.width, .block_h = part.height, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
+        .out = { .buffer = framebuffer[back], .buffer_size = FRAME_BYTES, .pic_w = WIDTH, .pic_h = HEIGHT,
+                 .block_offset_x = part.y, .block_offset_y = P4_UI_WIDTH - part.x - part.width,
+                 .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
+        .scale_x = 1, .scale_y = 1, .rotation_angle = PPA_SRM_ROTATION_ANGLE_90,
+        .mode = PPA_TRANS_MODE_BLOCKING,
+    };
+    return ppa_do_scale_rotate_mirror(ppa, &transform);
+}
+
+static void rotate_task(void *arg)
+{
+    (void)arg;
+    while (xSemaphoreTake(handed, portMAX_DELAY) == pdTRUE) {
+#ifdef GUITION_SIGNAGE_BENCH
+        const int64_t timed = esp_timer_get_time();
+#endif
+        const unsigned back = 1 - front, end = rotating.y + rotating.height;
+        esp_err_t result = ESP_OK;
+        /* The rows outside the region are not read. */
+        xEventGroupSetBits(free_rows, ALL_STRIPS & ~(((1u << (end + STRIP - 1) / STRIP) - 1) & ~((1u << rotating.y / STRIP) - 1)));
+        for (unsigned y = rotating.y; y < end && result == ESP_OK; y += ROTATE_ROWS) {
+            const unsigned rows = end - y < ROTATE_ROWS ? end - y : ROTATE_ROWS;
+            result = rotate(back, (panel_ui_rect_t){ rotating.x, y, rotating.width, rows });
+            xEventGroupSetBits(free_rows, (1u << (y + rows) / STRIP) - 1);
+        }
+        xEventGroupSetBits(free_rows, ALL_STRIPS);
+#ifdef GUITION_SIGNAGE_BENCH
+        p4_svg_draw_bench.rotate += (unsigned)(esp_timer_get_time() - timed);
+#endif
+        if (result == ESP_OK) {
+            const unsigned y = P4_UI_WIDTH - rotating.x - rotating.width;
+            result = submit_frame(back, y, y + rotating.width);
+        }
+        atomic_store(&ui_result, result);
+        ESP_ERROR_CHECK_WITHOUT_ABORT(result);
+        xSemaphoreGive(presented);
+    }
+    vTaskDelete(NULL);
 }
 
 static esp_err_t submit_frame(unsigned back, unsigned y_start, unsigned y_end)
@@ -228,6 +291,7 @@ static void render_task(void *arg)
     job_t job;
     while (xQueueReceive(pending, &job, portMAX_DELAY) == pdTRUE) {
         if (!job.draw && !job.update) {
+            finish_frame();
             ESP_ERROR_CHECK_WITHOUT_ABORT(wait_for_scanout());
             xSemaphoreGive(finished);
             continue;
@@ -235,16 +299,17 @@ static void render_task(void *arg)
         panel_ui_rect_t changed = { 0, 0, P4_UI_WIDTH, P4_UI_HEIGHT };
         if (job.draw) {
             partial_ui_active = false;
+            panel_ui_wait_rows(0, P4_UI_HEIGHT);
             job.draw(pixels);
         } else if (!job.update(pixels, &changed)) {
             continue;
         }
-        const esp_err_t rendered = present_ui_change(changed);
-        if (rendered != ESP_OK) {
+        const esp_err_t waited = present_ui_change(changed);
+        if (waited != ESP_OK) { /* otherwise the rotate task has the result */
             partial_ui_active = false;
+            atomic_store(&ui_result, waited);
+            ESP_ERROR_CHECK_WITHOUT_ABORT(waited);
         }
-        atomic_store(&ui_result, rendered);
-        ESP_ERROR_CHECK_WITHOUT_ABORT(rendered);
     }
     vTaskDelete(NULL);
 }
@@ -255,12 +320,19 @@ esp_err_t panel_init(void)
     /* Counts both refreshes of a frame even if they pass while the next one is being drawn. */
     refresh = xSemaphoreCreateCountingStatic(2, 0, &refresh_storage);
     finished = xSemaphoreCreateBinary();
+    handed = xSemaphoreCreateBinary();
+    presented = xSemaphoreCreateBinary();
+    free_rows = xEventGroupCreate();
     pixels = heap_caps_aligned_calloc(64, 1, FRAME_BYTES, MALLOC_CAP_SPIRAM);
-    ESP_RETURN_ON_FALSE(pending && refresh && finished && pixels, ESP_ERR_NO_MEM, TAG, "Panel memory");
+    ESP_RETURN_ON_FALSE(pending && refresh && finished && handed && presented && free_rows && pixels, ESP_ERR_NO_MEM, TAG, "Panel memory");
     ESP_RETURN_ON_ERROR(start_panel(), TAG, "LCD initialization");
     ESP_RETURN_ON_ERROR(ledc_fade_func_install(0), TAG, "Backlight duty service");
     const ppa_client_config_t config = { .oper_type = PPA_OPERATION_SRM, .data_burst_length = PPA_DATA_BURST_LENGTH_64 };
     ESP_RETURN_ON_ERROR(ppa_register_client(&config, &ppa), TAG, "PPA engine");
+    xEventGroupSetBits(free_rows, ALL_STRIPS);
+    /* Above the tasks that draw: it mostly waits for the PPA, and they wait for it. */
+    ESP_RETURN_ON_FALSE(xTaskCreatePinnedToCore(rotate_task, "rotate", 4096, NULL, 6, NULL, 0) == pdPASS,
+                        ESP_ERR_NO_MEM, TAG, "Rotate task");
     return xTaskCreatePinnedToCore(render_task, "panel", 12 * 1024 /* drawings: see HELP_STACK in p4_svg_draw.c */, NULL, 5, NULL, 1) == pdPASS
         ? ESP_OK : ESP_ERR_NO_MEM;
 }
