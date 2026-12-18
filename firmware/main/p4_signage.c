@@ -97,6 +97,46 @@ static void check_mix(void)
 #ifdef GUITION_SIGNAGE_BENCH
 #include "renderer_fx.h"
 
+/* One color blended with a coverage per pixel, against the exact formula. */
+static void check_cover(void)
+{
+    enum { PIXELS = 512, ROUNDS = 400 };
+    static uint16_t __attribute__((aligned(16))) a[PIXELS + 16], from[PIXELS + 16];
+    static uint8_t __attribute__((aligned(16))) cover[PIXELS + 16];
+    uint32_t seed = 3, bad = 0, cycles[2] = {0}, count = 0;
+    for (int round = 0; round < ROUNDS; ++round) {
+        for (int i = 0; i < PIXELS + 16; ++i) {
+            seed = seed * 1103515245u + 12345u;
+            from[i] = round == 0 ? 0xFFFF : seed >> 16;
+            seed = seed * 1103515245u + 12345u;
+            cover[i] = (seed >> 28) == 0 ? 0 : (seed >> 28) == 1 ? 255 : seed >> 16;
+        }
+        seed = seed * 1103515245u + 12345u;
+        const uint32_t rgb = round == 1 ? 0xFFFFFF00u : round == 2 ? 0 : seed & 0xFFFFFF00u;
+        /* the vector code starts where both rows are on a boundary: with off 8 it does, with others it may not */
+        const size_t off = round % 3 == 0 ? 0 : (seed & 15), shift = round % 5 == 4 ? 1 : 0;
+        const size_t n = round % 7 == 6 ? 8 + (seed >> 4 & 31) : PIXELS - (seed >> 4 & 31); /* short runs too */
+        const uint32_t scale = round % 2 ? 255 : round == 4 ? 0 : (seed >> 9) % 255; /* the coverage as it is, or scaled first */
+        memcpy(a, from, sizeof(a));
+        uint32_t t = esp_cpu_get_cycle_count();
+        svg_pie_blend_cover_rgb565(a + off, cover + off + shift, n, rgb, scale, false);
+        cycles[shift] += esp_cpu_get_cycle_count() - t;
+        if (!shift) {
+            count += n;
+        }
+        for (size_t i = 0; i < PIXELS + 16; ++i) {
+            const bool in = i >= off && i < off + n;
+            const uint8_t c = !in ? 0 : scale == 255 ? cover[i + shift] : (cover[i + shift] * scale + 127) / 255;
+            const uint16_t want = c == 0 ? from[i] : svg_pie_blend_pixel_exact_math(from[i], rgb >> 24, rgb >> 16, rgb >> 8, c);
+            if (a[i] != want && !bad++) {
+                ESP_LOGE(tag, "COVER round %d at %u: %04x on %04x with %u, got %04x, C %04x", round, (unsigned)i,
+                         (unsigned)(rgb >> 16), from[i], c, a[i], want);
+            }
+        }
+    }
+    ESP_LOGW(tag, "COVER: %u wrong, %.2f cycles per pixel", (unsigned)bad, (double)cycles[0] / count);
+}
+
 /* The same for what blur and group opacity use. */
 static void check_fx(void)
 {
@@ -191,6 +231,7 @@ static bool map(void)
     }
 #ifdef GUITION_SIGNAGE_BENCH
     check_mix();
+    check_cover();
     check_fx();
 #endif
     const esp_partition_t *const partition =
