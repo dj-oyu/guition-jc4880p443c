@@ -16,6 +16,7 @@ import subprocess
 import sys
 
 VIDEO = 0x42            # p4_drawing.c
+AHEAD = 12 << 10        # less than the P4 keeps of what comes over USB (RX_SIZE), or it loses some
 CLIP_MAX = 4 << 20      # p4_video.c
 MARK = b"\0\0\0\1\x09"  # an access unit delimiter begins each picture
 
@@ -63,7 +64,7 @@ def main():
         args.save.write_bytes(clip)
     if args.port != "-":
         from send_music import send
-        send(args.port, VIDEO, "svgvideo", clip, args.rate, args.listen)
+        send(args.port, VIDEO, "svgvideo", clip, args.rate, args.listen, ahead=AHEAD)
 
 
 if __name__ == "__main__":

@@ -1,30 +1,28 @@
 #include "p4_video_rgb.h"
 
-static inline unsigned level(int value) /* 10 fraction bits to 0..255 */
+void p4_video_colors_init(p4_video_colors_t *colors)
 {
-    value >>= 10;
-    return value < 0 ? 0 : value > 255 ? 255 : (unsigned)value;
+    for (int i = 0; i < 2 * P4_VIDEO_BIAS + 256; ++i) {
+        const int exact = ((i - P4_VIDEO_BIAS - 16) * 1192 + 512) / 1024;
+        const unsigned level = exact < 0 ? 0 : exact > 255 ? 255 : (unsigned)exact;
+        colors->r[i] = (uint16_t)((level & 0xf8) << 8);
+        colors->g[i] = (uint16_t)((level & 0xfc) << 3);
+        colors->b[i] = (uint16_t)(level >> 3);
+    }
 }
 
-static inline uint16_t pixel(int y, int r, int g, int b)
+void p4_video_rows(const p4_video_colors_t *colors, uint16_t *restrict out, uint16_t *restrict out_below,
+                   const uint8_t *y, const uint8_t *y_below, const uint8_t *u, const uint8_t *v, unsigned width)
 {
-    y = (y - 16) * 1192 + 512;
-    return (uint16_t)((level(y + r) & 0xf8) << 8 | (level(y + g) & 0xfc) << 3 | level(y + b) >> 3);
-}
-
-void p4_video_rgb(uint16_t *out, const uint8_t *i420, unsigned width, unsigned height)
-{
-    const uint8_t *u = i420 + width * height, *v = u + width * height / 4;
-    for (unsigned row = 0; row < height; row += 2, i420 += 2 * width, out += 2 * width) {
-        const uint8_t *const below = i420 + width;
-        uint16_t *const out_below = out + width;
-        for (unsigned x = 0; x < width; x += 2) {
-            const int cb = *u++ - 128, cr = *v++ - 128;
-            const int r = 1634 * cr, g = -401 * cb - 832 * cr, b = 2066 * cb;
-            out[x] = pixel(i420[x], r, g, b);
-            out[x + 1] = pixel(i420[x + 1], r, g, b);
-            out_below[x] = pixel(below[x], r, g, b);
-            out_below[x + 1] = pixel(below[x + 1], r, g, b);
-        }
+    for (unsigned x = 0; x < width; x += 2) {
+        const int cb = *u++ - 128, cr = *v++ - 128;
+        const uint16_t *const r = colors->r + P4_VIDEO_BIAS + ((1404 * cr + 512) >> 10);
+        const uint16_t *const g = colors->g + P4_VIDEO_BIAS + ((-344 * cb - 715 * cr + 512) >> 10);
+        const uint16_t *const b = colors->b + P4_VIDEO_BIAS + ((1774 * cb + 512) >> 10);
+        const unsigned a0 = y[x], a1 = y[x + 1], b0 = y_below[x], b1 = y_below[x + 1];
+        out[x] = r[a0] | g[a0] | b[a0];
+        out[x + 1] = r[a1] | g[a1] | b[a1];
+        out_below[x] = r[b0] | g[b0] | b[b0];
+        out_below[x + 1] = r[b1] | g[b1] | b[b1];
     }
 }

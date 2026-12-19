@@ -52,8 +52,9 @@ def frame(kind, payload):
     return bytes(out) + b"\0"
 
 
-def send(name, kind, word, data, rate, listen, first=b""):
-    """Sends data as packets of this kind and prints what the P4 says until it reports state 2 in a line of this word."""
+def send(name, kind, word, data, rate, listen, first=b"", ahead=64 * 1024):
+    """Sends data as packets of this kind and prints what the P4 says until it reports state 2 in a line of this word.
+    ahead: bytes to send before the P4 reports them."""
     port = serial.Serial(None, 115200, timeout=0.01, write_timeout=5)
     port.port, port.dtr, port.rts = name, False, False   # the P4 restarts when they move
     port.open()
@@ -67,7 +68,7 @@ def send(name, kind, word, data, rate, listen, first=b""):
     try:
         while over_at is None or time.monotonic() < over_at + listen:
             now = time.monotonic()
-            if over_at is None and sent <= len(data) and sent - have < 64 * 1024 and now - start >= again / rate / 1024:
+            if over_at is None and sent <= len(data) and sent - have < ahead and now - start >= again / rate / 1024:
                 part = data[sent:sent + PART]   # the empty one after the last marks the end
                 port.write(frame(kind, struct.pack("<II", number, sent) + part))
                 sent += len(part) or 1

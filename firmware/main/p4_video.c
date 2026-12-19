@@ -17,8 +17,9 @@
 #include "p4_video_rgb.h"
 
 /* A clip is kept whole in PSRAM, like a song, so it can be repeated without sending it again.
- * A task decodes it (the P4 has no hardware for that) into one picture, and the panel task
- * copies that to the middle of the screen, enlarged by a whole number. */
+ * A task decodes it (the P4 has no hardware for that) and keeps a copy of the last picture. The
+ * panel task, on the other core, turns that into RGB in the middle of the screen, enlarged by a
+ * whole number, while the next one is decoded. */
 enum {
     CLIP_SIZE = 4 * 1024 * 1024, /* the rest of a longer clip is dropped */
     CLIP_AHEAD = 16 * 1024,      /* play from here on */
@@ -27,10 +28,11 @@ enum {
     STACK = 16 * 1024,
     PRIORITY = 3,                /* below the receiver and drawing */
     CORE = 0,                    /* the panel task is on the other one */
-    LINK_MS = 200,               /* between reports while bytes arrive */
+    LINK_MS = 50,                /* between reports while bytes arrive: the sender waits for them */
     BEAT_MS = 1000,              /* between reports otherwise */
     GIVE_UP_MS = 10000,          /* without data in the middle of a clip */
     LOG_US = 5000000,
+    REST_US = 1000000, REST_MS = 2, /* a decoder that is too slow never waits: let the idle task run */
 };
 
 typedef enum { WAITING, PLAYING, OVER } state_t;
@@ -53,10 +55,12 @@ static void (*on_change)(void);
 static _Atomic bool showing;
 
 static struct {
-    uint16_t *pixels;
+    uint8_t *i420;
     unsigned width, height, number;
 } picture;               /* under picture_lock */
 static SemaphoreHandle_t picture_lock;
+static p4_video_colors_t *colors;
+static uint16_t *lines;  /* panel task: two rows before they are enlarged */
 static _Atomic unsigned drawn, draw_us;
 
 static uint32_t little(const uint8_t *from, unsigned count)
@@ -156,14 +160,14 @@ static bool publish(uint32_t id, const uint8_t *i420, esp_h264_resolution_t size
     bool ok = size.width && size.height && size.width <= P4_UI_WIDTH && size.height <= P4_UI_HEIGHT;
     xSemaphoreTake(picture_lock, portMAX_DELAY);
     if (ok && (size.width != picture.width || size.height != picture.height)) {
-        heap_caps_free(picture.pixels);
-        picture.pixels = heap_caps_malloc(size.width * size.height * sizeof(*picture.pixels), MALLOC_CAP_SPIRAM);
-        picture.width = picture.pixels ? size.width : 0;
-        picture.height = picture.pixels ? size.height : 0;
-        ok = picture.pixels;
+        heap_caps_free(picture.i420);
+        picture.i420 = heap_caps_malloc(size.width * size.height * 3 / 2, MALLOC_CAP_SPIRAM);
+        picture.width = picture.i420 ? size.width : 0;
+        picture.height = picture.i420 ? size.height : 0;
+        ok = picture.i420;
     }
     if (ok) {
-        p4_video_rgb(picture.pixels, i420, size.width, size.height);
+        memcpy(picture.i420, i420, size.width * size.height * 3 / 2);
         ++picture.number;
     }
     xSemaphoreGive(picture_lock);
@@ -187,7 +191,7 @@ static void play(void *context)
     esp_h264_dec_handle_t decoder = NULL;
     uint32_t current = 0;
     unsigned frames = 0, waits = 0, bad = 0, slowest = 0;
-    int64_t decoding = 0, coloring = 0, due = 0, logged = 0;
+    int64_t decoding = 0, copying = 0, due = 0, logged = 0, rested = 0;
     for (;;) {
         uint32_t id;
         state_t state;
@@ -196,13 +200,15 @@ static void play(void *context)
         const bool last = id != current || (state == OVER && decoder);
         const int64_t at = esp_timer_get_time();
         if (frames && (last || at - logged >= LOG_US)) {
-            const unsigned copies = atomic_exchange(&drawn, 0), copying = atomic_exchange(&draw_us, 0);
-            ESP_LOGI(tag, "clip %" PRIu32 ": %u pictures in %u ms, decode %u us (most %u), colors %u us, "
-                     "%u drawn in %u us each, %u waits for data, %u bad, %u bytes of stack left", current, frames,
-                     (unsigned)((at - logged) / 1000), (unsigned)(decoding / frames), slowest, (unsigned)(coloring / frames),
-                     copies, copies ? copying / copies : 0, waits, bad, (unsigned)uxTaskGetStackHighWaterMark(NULL));
+            const unsigned draws = atomic_exchange(&drawn, 0), drawing = atomic_exchange(&draw_us, 0);
+            ESP_LOGI(tag, "clip %" PRIu32 ": %u pictures in %u ms, decode %u us (most %u), copy %u us, "
+                     "%u drawn in %u us each, %u waits for data, %u bad, %u bytes of stack and %u of internal memory left",
+                     current, frames,
+                     (unsigned)((at - logged) / 1000), (unsigned)(decoding / frames), slowest, (unsigned)(copying / frames),
+                     draws, draws ? drawing / draws : 0, waits, bad, (unsigned)uxTaskGetStackHighWaterMark(NULL),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
             frames = waits = bad = slowest = 0;
-            decoding = coloring = 0;
+            decoding = copying = 0;
             logged = at;
         }
         if (last) {
@@ -269,7 +275,11 @@ static void play(void *context)
         if (!publish(id, i420, resolution)) {
             end_clip(id);
         }
-        coloring += esp_timer_get_time() - now;
+        copying += esp_timer_get_time() - now;
+        if (now - rested >= REST_US) {
+            vTaskDelay(pdMS_TO_TICKS(REST_MS));
+            rested = now;
+        }
     }
 }
 
@@ -295,7 +305,16 @@ static bool prepare(void)
     if (!unit) {
         unit = heap_caps_malloc(UNIT_MAX, MALLOC_CAP_SPIRAM);
     }
-    if (!lock || !picture_lock || !bytes || !unit ||
+    if (!lines) {
+        lines = heap_caps_malloc(2 * P4_UI_WIDTH * sizeof(*lines), MALLOC_CAP_SPIRAM);
+    }
+    if (!colors) {
+        colors = heap_caps_malloc(sizeof(*colors), MALLOC_CAP_SPIRAM);
+        if (colors) {
+            p4_video_colors_init(colors);
+        }
+    }
+    if (!lock || !picture_lock || !bytes || !unit || !lines || !colors ||
         xTaskCreatePinnedToCoreWithCaps(play, "video", STACK, NULL, PRIORITY, &player, CORE, MALLOC_CAP_SPIRAM) != pdPASS) {
         ESP_LOGE(tag, "Not enough memory");
         player = NULL;
@@ -356,6 +375,20 @@ bool p4_video_showing(void)
     return atomic_load(&showing);
 }
 
+/* One row to scale rows of the screen. */
+static void enlarge(uint16_t *out, const uint16_t *row, unsigned width, unsigned scale)
+{
+    uint16_t *to = out;
+    for (unsigned i = 0; i < width; ++i) {
+        for (unsigned copy = 0; copy < scale; ++copy) {
+            *to++ = row[i];
+        }
+    }
+    for (unsigned copy = 1; copy < scale; ++copy) {
+        memcpy(out + copy * P4_UI_WIDTH, out, width * scale * sizeof(*out));
+    }
+}
+
 bool p4_video_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
 {
     static unsigned width, height, number; /* of the picture in pixels */
@@ -380,17 +413,15 @@ bool p4_video_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
         panel_ui_wait_rows(y, h * scale);
         *changed = (svg_rect_t){ (uint16_t)x, (uint16_t)y, (uint16_t)(w * scale), (uint16_t)(h * scale) };
     }
-    const uint16_t *in = picture.pixels;
+    const uint8_t *from = picture.i420, *u = from + w * h, *v = u + w * h / 4;
     uint16_t *out = pixels + y * P4_UI_WIDTH + x;
-    for (unsigned row = 0; row < h; ++row, in += w, out += scale * P4_UI_WIDTH) {
-        uint16_t *to = out;
-        for (unsigned i = 0; i < w; ++i) {
-            for (unsigned copy = 0; copy < scale; ++copy) {
-                *to++ = in[i];
+    for (unsigned row = 0; row < h; row += 2, from += 2 * w, u += w / 2, v += w / 2) {
+        uint16_t *const line = scale > 1 ? lines : out, *const below = scale > 1 ? lines + w : out + P4_UI_WIDTH;
+        p4_video_rows(colors, line, below, from, from + w, u, v, w);
+        for (unsigned i = 0; i < 2; ++i, out += scale * P4_UI_WIDTH) {
+            if (scale > 1) {
+                enlarge(out, i ? below : line, w, scale);
             }
-        }
-        for (unsigned copy = 1; copy < scale; ++copy) {
-            memcpy(out + copy * P4_UI_WIDTH, out, w * scale * sizeof(*out));
         }
     }
     width = w;
