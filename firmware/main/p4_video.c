@@ -8,6 +8,7 @@
 #include "esp_h264_dec_sw.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_partition.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
@@ -16,12 +17,15 @@
 #include "p4_panel.h"
 #include "p4_video_rgb.h"
 
-/* A clip is kept whole in PSRAM, like a song, so it can be repeated without sending it again.
+/* A clip is kept whole in PSRAM, like a song, so it can be repeated without sending it again. The demo
+ * is a clip in the flash, shown while nothing else is going on. A live stream goes through the same
+ * memory as a ring, each picture is shown when it comes, and the stream goes on from its newest
+ * keyframe when the P4 is behind.
  * A task decodes it (the P4 has no hardware for that) and keeps a copy of the last picture. The
  * panel task, on the other core, turns that into RGB in the middle of the screen, enlarged by a
  * whole number, while the next one is decoded. */
 enum {
-    CLIP_SIZE = 4 * 1024 * 1024, /* the rest of a longer clip is dropped */
+    CLIP_SIZE = 4 * 1024 * 1024, /* a power of two; the rest of a longer clip is dropped */
     CLIP_AHEAD = 16 * 1024,      /* play from here on */
     HEAD = 4,                    /* pictures per second and times to play */
     UNIT_MAX = 128 * 1024,       /* bytes in a picture */
@@ -31,11 +35,16 @@ enum {
     LINK_MS = 50,                /* between reports while bytes arrive: the sender waits for them */
     BEAT_MS = 1000,              /* between reports otherwise */
     GIVE_UP_MS = 10000,          /* without data in the middle of a clip */
+    LIVE_HEAD = 8,               /* before a live picture: 'V', flags (1: keyframe), its number, its length */
+    LIVE_BEHIND = 3,             /* pictures waiting: more than that is too late */
+    LIVE_GIVE_UP_MS = 2000,
     LOG_US = 5000000,
     REST_US = 1000000, REST_MS = 2, /* a decoder that is too slow never waits: let the idle task run */
 };
 
 typedef enum { WAITING, PLAYING, OVER } state_t;
+
+static const uint32_t DEMO = UINT32_MAX; /* the number of the demo, told to nobody */
 
 static const char *const tag = "video";
 
@@ -46,8 +55,15 @@ static struct {
     state_t state;
     unsigned fps, times, round;
     uint32_t shown; /* pictures */
+    bool gap;        /* a part was lost: p4_video_report says so at once */
+    bool told;       /* p4_video_report has said that it is over */
+    bool live;
+    bool intact;     /* live: the decoder has what the next picture builds on */
+    uint16_t number; /* live: of the last picture */
 } clip;                  /* under lock, like the bytes */
-static uint8_t *bytes;   /* HEAD, then the pictures, each after its length */
+static uint8_t *bytes;   /* HEAD, then the pictures, each after its length; a ring when live */
+static const uint8_t *demo; /* the same, in the flash */
+static size_t demo_size;
 static uint8_t *unit;    /* video task: the picture to decode */
 static SemaphoreHandle_t lock;
 static TaskHandle_t player;
@@ -87,16 +103,76 @@ static uint32_t little(const uint8_t *from, unsigned count)
     return value;
 }
 
+static void from_ring(uint8_t *to, uint32_t at, size_t size)
+{
+    at %= CLIP_SIZE;
+    const size_t first = size < CLIP_SIZE - at ? size : CLIP_SIZE - at;
+    memcpy(to, bytes + at, first);
+    memcpy(to + first, bytes, size - first);
+}
+
+/* Copies the next picture of the live stream that can be decoded. Returns its size, or 0. */
+static size_t next_live(void)
+{
+    for (;;) {
+        unsigned waiting = 0;
+        size_t size = 0, newest = clip.read; /* newest: the last keyframe that is here */
+        uint8_t first[LIVE_HEAD] = { 0 }, head[LIVE_HEAD];
+        for (size_t at = clip.read; clip.received - at >= LIVE_HEAD;) {
+            from_ring(head, at, LIVE_HEAD);
+            const size_t next = little(head + 4, 4);
+            if (head[0] != 'V' || !next || next > UNIT_MAX) {
+                ESP_LOGW(tag, "No picture at byte %u", (unsigned)at);
+                clip.state = OVER;
+                return 0;
+            }
+            if (clip.received - at - LIVE_HEAD < next) {
+                break;
+            }
+            if (!waiting++) {
+                memcpy(first, head, LIVE_HEAD);
+                size = next;
+            }
+            if (head[1] & 1) {
+                newest = at;
+            }
+            at += LIVE_HEAD + next;
+        }
+        if (!waiting) {
+            clip.state = clip.ended ? OVER : WAITING;
+            return 0;
+        }
+        if (waiting > LIVE_BEHIND && newest != clip.read) {
+            clip.read = newest;
+            continue;
+        }
+        const uint16_t number = (uint16_t)little(first + 2, 2);
+        clip.intact = (first[1] & 1) || (clip.intact && number == (uint16_t)(clip.number + 1));
+        clip.number = number;
+        if (clip.intact) {
+            from_ring(unit, clip.read + LIVE_HEAD, size);
+        }
+        clip.read += LIVE_HEAD + size;
+        if (clip.intact) {
+            clip.state = PLAYING;
+            return size;
+        }
+    }
+}
+
 /* Copies the next coded picture. Returns its size, or 0 when there is none now. */
-static size_t next_unit(uint32_t *id, state_t *state, unsigned *fps)
+static size_t next_unit(uint32_t *id, state_t *state, unsigned *fps, bool *live)
 {
     size_t size = 0;
     xSemaphoreTake(lock, portMAX_DELAY);
-    if (clip.state == WAITING && clip.id && (clip.ended || clip.received - clip.read >= CLIP_AHEAD)) {
+    const uint8_t *const data = clip.id == DEMO ? demo : bytes;
+    if (clip.live) {
+        size = clip.state == OVER ? 0 : next_live();
+    } else if (clip.state == WAITING && clip.id && (clip.ended || clip.received - clip.read >= CLIP_AHEAD)) {
         clip.state = PLAYING;
         if (!clip.read && clip.received > HEAD) {
-            clip.fps = little(bytes, 2);
-            clip.times = little(bytes + 2, 2);
+            clip.fps = little(data, 2);
+            clip.times = little(data + 2, 2);
             clip.read = HEAD;
         }
         if (!clip.fps) {
@@ -104,7 +180,7 @@ static size_t next_unit(uint32_t *id, state_t *state, unsigned *fps)
             clip.state = OVER;
         }
     }
-    if (clip.state == PLAYING) {
+    if (!clip.live && clip.state == PLAYING) {
         if (clip.ended && clip.read == clip.received) {
             ++clip.round;
             if (clip.times && clip.round >= clip.times) {
@@ -114,13 +190,13 @@ static size_t next_unit(uint32_t *id, state_t *state, unsigned *fps)
             }
         }
         const size_t left = clip.received - clip.read;
-        const size_t next = left >= 4 ? little(bytes + clip.read, 4) : 0;
+        const size_t next = left >= 4 ? little(data + clip.read, 4) : 0;
         if (clip.state == OVER) {
         } else if (left >= 4 && (!next || next > UNIT_MAX)) {
             ESP_LOGW(tag, "No picture at byte %u", (unsigned)clip.read);
             clip.state = OVER;
         } else if (left >= 4 && left - 4 >= next) {
-            memcpy(unit, bytes + clip.read + 4, next);
+            memcpy(unit, data + clip.read + 4, next);
             clip.read += 4 + next;
             size = next;
         } else {
@@ -130,6 +206,7 @@ static size_t next_unit(uint32_t *id, state_t *state, unsigned *fps)
     *id = clip.id;
     *state = clip.state;
     *fps = clip.fps;
+    *live = clip.live;
     xSemaphoreGive(lock);
     return size;
 }
@@ -139,6 +216,16 @@ static void end_clip(uint32_t id)
     xSemaphoreTake(lock, portMAX_DELAY);
     if (clip.id == id) {
         clip.state = OVER;
+    }
+    xSemaphoreGive(lock);
+}
+
+/* The live pictures up to the next keyframe are of no use. */
+static void lose_picture(uint32_t id)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (clip.id == id) {
+        clip.intact = false;
     }
     xSemaphoreGive(lock);
 }
@@ -211,7 +298,8 @@ static void play(void *context)
         uint32_t id;
         state_t state;
         unsigned fps;
-        const size_t size = next_unit(&id, &state, &fps);
+        bool live;
+        const size_t size = next_unit(&id, &state, &fps, &live);
         const bool last = id != current || (state == OVER && decoder);
         const int64_t at = esp_timer_get_time();
         if (frames && (last || at - logged >= LOG_US)) {
@@ -250,11 +338,11 @@ static void play(void *context)
                     on_change();
                 }
             } else if (due) {
-                ++waits; /* ran dry in the middle */
+                waits += !live; /* ran dry in the middle */
                 due = 0;
             }
-            if (!ulTaskNotifyTake(pdTRUE, state == WAITING && id ? pdMS_TO_TICKS(GIVE_UP_MS) : portMAX_DELAY)) {
-                ESP_LOGW(tag, "The rest of the clip does not come");
+            if (!ulTaskNotifyTake(pdTRUE, state == WAITING && id ? pdMS_TO_TICKS(live ? LIVE_GIVE_UP_MS : GIVE_UP_MS) : portMAX_DELAY)) {
+                ESP_LOGW(tag, "No more data comes");
                 end_clip(id);
             }
             continue;
@@ -274,14 +362,16 @@ static void play(void *context)
         const unsigned spent = (unsigned)(esp_timer_get_time() - start);
         if (!i420) {
             ++bad;
+            lose_picture(id);
             vTaskDelay(1);
             continue;
         }
         ++frames;
         decoding += spent;
         slowest = spent > slowest ? spent : slowest;
-        /* Every picture is shown. A decoder that is too slow makes the clip slow, not jerky. */
-        const int64_t period = 1000000 / fps;
+        /* Every picture of a clip is shown. A decoder that is too slow makes it slow, not jerky.
+         * Those of a live stream are shown at once. */
+        const int64_t period = live ? 0 : 1000000 / fps;
         while (esp_timer_get_time() < due) {
             vTaskDelay(1);
         }
@@ -338,7 +428,14 @@ static bool prepare(void)
     return true;
 }
 
-void p4_video_take(const uint8_t *payload, size_t size)
+static void begin(uint32_t id, bool live)
+{
+    memset(&clip, 0, sizeof(clip));
+    clip.id = id;
+    clip.live = live;
+}
+
+void p4_video_take(const uint8_t *payload, size_t size, bool live)
 {
     uint32_t head[2]; /* clip, offset */
     if (size < sizeof(head)) {
@@ -355,18 +452,23 @@ void p4_video_take(const uint8_t *payload, size_t size)
         return;
     }
     xSemaphoreTake(lock, portMAX_DELAY);
-    if (head[0] != clip.id && !head[1]) {
-        memset(&clip, 0, sizeof(clip));
-        clip.id = head[0];
+    if ((head[0] != clip.id || live != clip.live) && !head[1] && head[0] != DEMO) {
+        begin(head[0], live);
     }
-    if (head[0] == clip.id && head[1] == clip.received && !clip.ended) { /* else the sender goes back */
-        if (size > CLIP_SIZE - clip.received) {
+    const size_t room = CLIP_SIZE - (clip.received - (live ? clip.read : 0));
+    if (head[0] == clip.id && live == clip.live && head[1] == clip.received && !clip.ended && clip.state != OVER &&
+        (!live || size <= room)) { /* else the sender goes back */
+        if (size > room) {
             ESP_LOGW(tag, "The clip is too long");
             size = 0;
         }
-        memcpy(bytes + clip.received, payload, size);
+        const size_t at = clip.received % CLIP_SIZE, first = size < CLIP_SIZE - at ? size : CLIP_SIZE - at;
+        memcpy(bytes + at, payload, first);
+        memcpy(bytes, payload + first, size - first);
         clip.received += size;
         clip.ended = !size;
+    } else if (head[0] == clip.id && head[1] - clip.received < CLIP_SIZE && clip.state != OVER) {
+        clip.gap = true;
     }
     xSemaphoreGive(lock);
     xTaskNotifyGive(player);
@@ -383,6 +485,71 @@ void p4_video_stop(void)
     xSemaphoreGive(lock);
     xTaskNotifyGive(player);
     on_change();
+}
+
+/* Finds the demo, once. The partition ends with erased flash, which is no length of a picture. */
+static bool find_demo(void)
+{
+    static bool looked;
+    if (looked) {
+        return demo;
+    }
+    looked = true;
+    const esp_partition_t *const part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "demo");
+    const void *data;
+    esp_partition_mmap_handle_t map;
+    if (!part || esp_partition_mmap(part, 0, part->size, ESP_PARTITION_MMAP_DATA, &data, &map) != ESP_OK) {
+        return false;
+    }
+    const uint8_t *const from = data;
+    const unsigned fps = little(from, 2);
+    size_t at = HEAD;
+    while (fps && fps != UINT16_MAX && part->size - at >= 4) {
+        const size_t next = little(from + at, 4);
+        if (!next || next > UNIT_MAX || next > part->size - at - 4) {
+            break;
+        }
+        at += 4 + next;
+    }
+    if (at == HEAD) {
+        ESP_LOGI(tag, "No demo in the flash");
+        esp_partition_munmap(map);
+        return false;
+    }
+    demo = from;
+    demo_size = at;
+    return true;
+}
+
+bool p4_video_demo(bool on)
+{
+    if (on ? !find_demo() || !prepare() : !player) {
+        return false;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const bool is_on = clip.id == DEMO && clip.state != OVER;
+    if (on && (!clip.id || clip.state == OVER)) {
+        begin(DEMO, false);
+        clip.received = demo_size;
+        clip.ended = true;
+    }
+    xSemaphoreGive(lock);
+    if (!on && is_on) {
+        p4_video_stop();
+    }
+    xTaskNotifyGive(player);
+    return true;
+}
+
+bool p4_video_busy(void)
+{
+    if (!player) {
+        return false;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const bool busy = clip.id && clip.id != DEMO && !clip.told;
+    xSemaphoreGive(lock);
+    return busy;
 }
 
 bool p4_video_showing(void)
@@ -454,22 +621,34 @@ int p4_video_report(char line[P4_VIDEO_LINE])
     static size_t told;
     static state_t told_state;
     static int64_t told_at;
+    static size_t gap_at; /* told once for each place: the parts on the way do not fit either */
     if (!player) {
         return 0;
     }
     xSemaphoreTake(lock, portMAX_DELAY);
     const uint32_t id = clip.id, shown = clip.shown;
+    const bool live = clip.live, gap = clip.gap && (clip.received != gap_at || id != told_id);
     const size_t received = clip.received;
+    clip.gap = false;
     const state_t state = clip.state;
     xSemaphoreGive(lock);
     const int64_t now = esp_timer_get_time();
-    const bool news = id != told_id || state != told_state;
-    if (!id || (!news && now - told_at < (received != told ? LINK_MS : BEAT_MS) * 1000)) {
+    const bool news = id != told_id || state != told_state || gap;
+    if (!id || id == DEMO || (!news && now - told_at < (received != told ? LINK_MS : BEAT_MS) * 1000)) {
         return 0;
+    }
+    if (gap) {
+        gap_at = received;
     }
     told_id = id;
     told = received;
     told_state = state;
     told_at = now;
-    return snprintf(line, P4_VIDEO_LINE, "\nsvgvideo %" PRIu32 " %u %d %" PRIu32 "\n", id, (unsigned)received, state, shown);
+    if (state == OVER) {
+        xSemaphoreTake(lock, portMAX_DELAY);
+        clip.told |= clip.id == id;
+        xSemaphoreGive(lock);
+    }
+    return snprintf(line, P4_VIDEO_LINE, "\n%s %" PRIu32 " %u %d %" PRIu32 "\n",
+                    live ? "svgstream" : "svgvideo", id, (unsigned)received, state, shown);
 }

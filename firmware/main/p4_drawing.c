@@ -36,7 +36,7 @@
  * bytes, so a damaged one is dropped and the next one starts clean. A packet of type
  * PACKET_COMMAND holds one of the texts in braces below; the others go to the renderer.
  * The P4 answers in lines of text. Once a second it sends
- * "svglink <id> <width> <height> music video" (it can play songs and clips), where id is the CRC32 of the scene on screen
+ * "svglink <id> <width> <height> music video stream" (it can play songs, clips and live video), where id is the CRC32 of the scene on screen
  * (0 for none) and the size is that of the screen in pixels. The sender repeats
  * the scene if the id differs.
  * A tap sends "svgpick <id> <node>...": the scene on screen and the nodes whose box holds
@@ -66,13 +66,22 @@
  * picture after its length (little-endian uint32): an access unit of H.264 constrained baseline with
  * start codes, no larger than the screen, the first one an IDR picture with its parameter sets. The
  * clip covers the scene, which goes on changing under it. A touch ends the clip and does nothing else.
- * After IDLE_US without a new scene or a touch, the pictures of p4_signage.c play
- * until either comes. */
+ * A packet of type PACKET_STREAM holds a part of live video in the same way, and "svgstream <stream>
+ * <bytes> <state> <pictures shown>" answers it. Its bytes are the frames of Muse's VIDEO.md: 'V', flags
+ * (1: keyframe), the number of the picture (little-endian uint16) and its length (little-endian uint32),
+ * then the access unit; every keyframe comes with its parameter sets. Each picture is shown as it comes.
+ * After a gap in the numbers the next keyframe is awaited. When a part is missing, the answer comes at
+ * once, with the same <bytes> as the last one: the sender goes back there. A touch, {"stream":0}, a part without
+ * bytes or 2 s without any end it; the sender starts again with another number.
+ * After IDLE_US without a new scene or a touch, the demo of p4_video.c plays, or without one the
+ * pictures of p4_signage.c, until either comes. The demo also plays at the start and after a clip
+ * or a stream that ended without a touch. */
 enum {
     PACKET_SIZE = IR_MAX_BUFFER_BYTES + sizeof(ir_packet_header_t),
     PACKET_COMMAND = 0x40, /* beside ir_packet_type_t; the same number is in StackChan's drawing.h */
     PACKET_MUSIC = 0x41,
     PACKET_VIDEO = 0x42,
+    PACKET_STREAM = 0x43,
     COMMAND_SIZE = 64,     /* with its NUL */
     FRAME_SIZE = PACKET_SIZE + PACKET_SIZE / 254 + 1, /* COBS without the zero at its end */
     RX_SIZE = 16384, /* a fifth of a second of a busy scene */
@@ -478,6 +487,12 @@ static bool take_command(port_t port, const char *text)
         p4_music_set_volume(offset);
         return false;
     }
+    if (strcmp(text, "{\"stream\":0}") == 0) {
+        if (p4_video_busy()) {
+            p4_video_stop();
+        }
+        return false;
+    }
     const int fields = sscanf(text, "{\"shot\":%u,\"at\":[%u,%u,%u,%u]}", &offset, at, at + 1, at + 2, at + 3);
     if (fields < 1 || atomic_load(&shot_wanted)) {
         return false;
@@ -523,8 +538,9 @@ static bool apply_frame(port_t port, uint32_t *next, uint32_t *shown)
         p4_music_take(text, header.payload_len);
         return false;
     }
-    if (header.pkt_type == PACKET_VIDEO && ir_packet_validate(drawing->packet, size, &header, &text)) {
-        p4_video_take(text, header.payload_len);
+    if ((header.pkt_type == PACKET_VIDEO || header.pkt_type == PACKET_STREAM) &&
+        ir_packet_validate(drawing->packet, size, &header, &text)) {
+        p4_video_take(text, header.payload_len, header.pkt_type == PACKET_STREAM);
         return false;
     }
     if (!svg_renderer_apply_packet(&drawing->renderer, drawing->packet, size)) {
@@ -557,6 +573,7 @@ static void receive(void *context)
     (void)context;
     uint8_t chunk[256];
     uint32_t next = 0, shown = 0, told = 0;
+    bool demo_next = true; /* without waiting for IDLE_US */
     open_wire();
     for (;;) {
         if (!atomic_load(&opened)) {
@@ -601,14 +618,22 @@ static void receive(void *context)
                 }
             }
             const int64_t now = esp_timer_get_time();
-            if (atomic_exchange(&wake, false) || p4_video_showing()) {
+            const bool woken = atomic_exchange(&wake, false), busy_video = p4_video_busy();
+            if (woken || busy_video) {
                 active_at = now;
+                demo_next = !woken;
+                if (woken) {
+                    p4_video_demo(false);
+                }
                 if (atomic_exchange(&playing, false)) {
                     atomic_store(&dirty, true);
                 }
-            } else if (!atomic_load(&playing) && now - active_at >= IDLE_US) {
+            } else if (!atomic_load(&playing) && (demo_next || now - active_at >= IDLE_US)) {
+                if (!p4_video_demo(true) && !demo_next) {
+                    atomic_store(&playing, p4_signage_start());
+                }
+                demo_next = false;
                 active_at = now; /* without pictures, try again later */
-                atomic_store(&playing, p4_signage_start());
             }
             if ((atomic_load(&hit_node) && !before(atomic_load(&hit_until))) ||
                 (atomic_load(&turn_on) && !before(atomic_load(&turn_until)))) {
@@ -625,8 +650,8 @@ static void receive(void *context)
                 send_shot(0);
             }
             if (now >= link_at || shown != told) {
-                char reply[48];
-                const int size = snprintf(reply, sizeof(reply), "\nsvglink %" PRIu32 " %d %d music video\n", shown,
+                char reply[56];
+                const int size = snprintf(reply, sizeof(reply), "\nsvglink %" PRIu32 " %d %d music video stream\n", shown,
                                           P4_UI_WIDTH, P4_UI_HEIGHT);
                 reply_to(PORT_USB, reply, size);
                 reply_to(PORT_WIRE, reply, size);

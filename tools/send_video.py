@@ -4,6 +4,7 @@
     python tools/send_video.py COM5 test                a moving test picture with a clock
     python tools/send_video.py - film.mp4 --save a.clip  only writes what would be sent
     python tools/send_video.py COM5 a.clip              sends that
+    python tools/send_video.py COM5 test --live         as a live stream, at the speed it would come from a camera
 
 ffmpeg makes it H.264 constrained baseline, which is what the P4 decodes, and fits it into --size
 with black around it. Prints what the P4 says until the clip is over: the frames per second follow
@@ -15,13 +16,13 @@ import struct
 import subprocess
 import sys
 
-VIDEO = 0x42            # p4_drawing.c
+VIDEO, STREAM = 0x42, 0x43   # p4_drawing.c
 AHEAD = 12 << 10        # less than the P4 keeps of what comes over USB (RX_SIZE), or it loses some
 CLIP_MAX = 4 << 20      # p4_video.c
 MARK = b"\0\0\0\1\x09"  # an access unit delimiter begins each picture
 
 
-def encode(source, size, fps, crf):
+def encode(source, size, fps, crf, keys):
     width, height = map(int, size.split("x"))
     if width % 16 or height % 16 or width > 800 or height > 480:
         sys.exit("--size: multiples of 16, at most 800x480")
@@ -33,11 +34,11 @@ def encode(source, size, fps, crf):
            f"pad={width}:{height}:-1:-1,setsar=1,format=yuv420p")
     stream = subprocess.run(
         ["ffmpeg", "-v", "error", *into, "-an", "-vf", fit, "-c:v", "libx264", "-profile:v", "baseline", "-crf", str(crf),
-         "-refs", "1", "-bf", "0", "-g", "100000", "-sc_threshold", "0", "-x264-params", "aud=1:slices=1", "-f", "h264", "-"],
+         "-refs", "1", "-bf", "0", "-g", str(keys), "-sc_threshold", "0", "-x264-params", "aud=1:slices=1", "-f", "h264", "-"],
         check=True, stdout=subprocess.PIPE).stdout
     units = [unit[1:] for unit in stream.split(MARK)[1:]]   # without the byte of the delimiter
     print(f"{len(units)} pictures, {len(stream) / len(units) / 1024:.1f} KB each, the largest {max(map(len, units)) / 1024:.1f} KB")
-    return b"".join(struct.pack("<I", len(unit)) + unit for unit in units)
+    return units
 
 
 def main():
@@ -50,14 +51,22 @@ def main():
     args.add_argument("--times", type=int, default=1, help="0: until a touch")
     args.add_argument("--rate", type=float, default=100, help="KB/s")
     args.add_argument("--listen", type=float, default=1, help="seconds to go on printing after the clip")
+    args.add_argument("--live", action="store_true", help="a keyframe every 2 s; ignores --times and --rate")
     args.add_argument("--save", type=pathlib.Path)
     args = args.parse_args()
+    if args.live:
+        from send_music import send
+        units = encode(args.source, args.size, args.fps, args.crf, 2 * args.fps)
+        data = b"".join(struct.pack("<BBHI", ord("V"), i % (2 * args.fps) == 0, i & 0xFFFF, len(unit)) + unit
+                        for i, unit in enumerate(units))
+        return send(args.port, STREAM, "svgstream", data, len(data) / 1024 * args.fps / len(units), args.listen, ahead=AHEAD)
     saved = pathlib.Path(args.source)
     if saved.suffix == ".clip":
         clip = saved.read_bytes()
         clip = clip[:2] + struct.pack("<H", args.times) + clip[4:]
     else:
-        clip = struct.pack("<HH", args.fps, args.times) + encode(args.source, args.size, args.fps, args.crf)
+        units = encode(args.source, args.size, args.fps, args.crf, 100000)
+        clip = struct.pack("<HH", args.fps, args.times) + b"".join(struct.pack("<I", len(unit)) + unit for unit in units)
     if len(clip) > CLIP_MAX:
         sys.exit(f"{len(clip)} bytes are too many, the P4 takes {CLIP_MAX}")
     if args.save:
