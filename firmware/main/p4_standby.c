@@ -11,6 +11,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "p4_music.h"
 #include "p4_panel.h"
 #include "p4_settings.h"
 #include "p4_touch.h"
@@ -228,6 +229,7 @@ bool p4_standby_service(void)
         return false;
     }
     requested = false;
+    p4_music_stop();
     last_wake_cause = ESP_SLEEP_WAKEUP_UNDEFINED;
     uint64_t gpio = 0;
     bool touch_polled = false;

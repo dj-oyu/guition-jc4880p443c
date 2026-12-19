@@ -48,5 +48,7 @@
 | 29 / 30 | StackChan との UART1 送信 / 受信（2 Mbit/s） | `p4_drawing.c` |
 | 5 | LCD リセット | `p4_panel.c` |
 | 23 | バックライト（PWM） | `p4_panel.c` |
-| 7 / 8 | GT911 の I²C SDA / SCL | `p4_touch.c` |
+| 7 / 8 | GT911 と ES8311 の I²C SDA / SCL | `p4_touch.c`、`p4_music.c` |
+| 13 / 12 / 10 / 9 | ES8311 への I²S MCLK / BCLK / WS / データ | `p4_music.c` |
+| 11 | スピーカーのアンプの電源（High で入る） | `p4_music.c` |
 | 21 | GT911 の割り込み（スリープからの復帰） | `p4_standby.c` |

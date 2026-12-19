@@ -1,0 +1,14 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum { P4_MUSIC_LINE = 64 }; /* the longest report, with its NUL */
+
+/* Takes the payload of a PACKET_MUSIC (see p4_drawing.c) and plays it. */
+void p4_music_take(const uint8_t *payload, size_t size);
+/* Ends the song. Returns when the amplifier and the codec are off. */
+void p4_music_stop(void);
+void p4_music_set_volume(unsigned percent);
+/* Writes the line about the current song into line. Returns its length, or 0 when the sender need not hear it now. */
+int p4_music_report(char line[P4_MUSIC_LINE]);
