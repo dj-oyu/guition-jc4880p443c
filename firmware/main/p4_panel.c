@@ -25,6 +25,7 @@ enum { WIDTH = P4_UI_HEIGHT, HEIGHT = P4_UI_WIDTH, FRAME_BYTES = WIDTH * HEIGHT 
        RESET_PIN = 5, BACKLIGHT_PIN = 23,
        STRIP = 32,       /* rows per event bit; see whole_ppa_units */
        ROTATE_ROWS = 96, /* per PPA operation: 32 and 160 are as fast, all at once is slower */
+       REST_EVERY_MS = 1000, REST_MS = 2, /* see render_task */
        ALL_STRIPS = (1 << P4_UI_HEIGHT / STRIP) - 1 };
 _Static_assert(ROTATE_ROWS % STRIP == 0 && P4_UI_HEIGHT % STRIP == 0, "whole strips");
 typedef struct { int command; const uint8_t *data; size_t size; unsigned delay_ms; } panel_command_t;
@@ -289,7 +290,14 @@ static void render_task(void *arg)
 {
     (void)arg;
     job_t job;
+    TickType_t rested = xTaskGetTickCount();
     while (xQueueReceive(pending, &job, portMAX_DELAY) == pdTRUE) {
+        /* While a frame takes longer to draw than to show, nothing here waits: the last frame is shown and the
+         * next job is there already. Then the tasks below this one, the idle task too, would never run on this core. */
+        if (xTaskGetTickCount() - rested >= pdMS_TO_TICKS(REST_EVERY_MS)) {
+            vTaskDelay(pdMS_TO_TICKS(REST_MS));
+            rested = xTaskGetTickCount();
+        }
         if (!job.draw && !job.update) {
             finish_frame();
             ESP_ERROR_CHECK_WITHOUT_ABORT(wait_for_scanout());
