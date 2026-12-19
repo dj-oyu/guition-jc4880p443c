@@ -2,7 +2,6 @@
 
 #include <inttypes.h>
 #include <stdatomic.h>
-#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -72,6 +71,7 @@ static uint8_t *bytes;           /* packets, each after its length in two bytes,
 static SemaphoreHandle_t lock;
 static TaskHandle_t player;
 static _Atomic unsigned volume = 60;
+static _Atomic bool muted;
 static _Atomic bool resting;     /* the player waits; without a song, all is off */
 static _Atomic bool flowing;     /* the DMA buffers should stay full */
 static _Atomic unsigned late;    /* DMA buffers that went out empty while flowing */
@@ -94,6 +94,11 @@ static esp_err_t write_volume(unsigned percent)
 {
     const uint8_t pair[][2] = { { CODEC_VOLUME, percent ? CODEC_VOLUME_0DB - 100 + percent : 0 } };
     return write_codec(pair, 1);
+}
+
+static unsigned loudness(void)
+{
+    return atomic_load(&muted) ? 0 : atomic_load(&volume);
 }
 
 static bool IRAM_ATTR on_late(i2s_chan_handle_t handle, i2s_event_data_t *event, void *context)
@@ -163,7 +168,7 @@ static esp_err_t power_on(void)
     if (err == ESP_OK) {
         gpio_set_level(PIN_AMPLIFIER, 1);
         vTaskDelay(pdMS_TO_TICKS(20)); /* silent until the amplifier is up */
-        err = write_volume(atomic_load(&volume));
+        err = write_volume(loudness());
     }
     if (err != ESP_OK) {
         ESP_LOGE(tag, "No sound: %s", esp_err_to_name(err));
@@ -267,13 +272,13 @@ static void play(void *context)
             continue;
         }
         if (!powered) {
-            set = atomic_load(&volume);
+            set = loudness();
             if (power_on() != ESP_OK) {
                 end_song(id);
                 continue;
             }
-        } else if (set != atomic_load(&volume)) {
-            set = atomic_load(&volume);
+        } else if (set != loudness()) {
+            set = loudness();
             write_volume(set);
         }
         esp_audio_dec_in_raw_t in = { .buffer = packet, .len = size };
@@ -364,6 +369,21 @@ void p4_music_stop(void)
 void p4_music_set_volume(unsigned percent)
 {
     atomic_store(&volume, percent < 100 ? percent : 100);
+}
+
+unsigned p4_music_volume(void)
+{
+    return atomic_load(&volume);
+}
+
+void p4_music_mute(bool on)
+{
+    atomic_store(&muted, on);
+}
+
+bool p4_music_muted(void)
+{
+    return atomic_load(&muted);
 }
 
 int p4_music_report(char line[P4_MUSIC_LINE])

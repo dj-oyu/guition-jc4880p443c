@@ -51,7 +51,9 @@ static void touch_settings(int x, int y, bool pressed)
 
 static void touch(p4_touch_sample_t sample)
 {
-    const int x = P4_UI_WIDTH - 1 - sample.y, y = sample.x;
+    const bool flipped = panel_flipped();
+    const int x = flipped ? sample.y : P4_UI_WIDTH - 1 - sample.y;
+    const int y = flipped ? P4_UI_HEIGHT - 1 - sample.x : sample.x;
     if (settings_open) {
         touch_settings(x, y, sample.pressed);
     } else if (p4_drawing_touch(x, y, sample.pressed)) {

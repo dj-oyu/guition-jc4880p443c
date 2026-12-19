@@ -7,11 +7,12 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "nvs.h"
+#include "p4_music.h"
 #include "p4_panel.h"
 
-enum { DEFAULT_BRIGHTNESS = 100, MIN_BRIGHTNESS = 10, BRIGHTNESS_STEP = 10 };
+enum { DEFAULT_BRIGHTNESS = 100, MIN_BRIGHTNESS = 10, MAX_LEVEL = 100, LEVEL_STEP = 10 };
 enum {
-    DISPLAY,
+    DISPLAY, SOUND,
     POWER, ABOUT, SETTINGS_PANES
 };
 
@@ -19,6 +20,7 @@ static const mu_area_t window = { 36, 26, 763, 453 };
 static const mu_area_t close_box = { 49, 35, 82, 68 };
 static const mu_area_t minus_box = { 271, 241, 337, 296 };
 static const mu_area_t plus_box = { 665, 241, 731, 296 };
+static const mu_area_t toggle_box = { 637, 322, 731, 368 };
 static const mu_area_t sleep_box = { 270, 170, 466, 218 };
 static const mu_area_t sooner_box = { 483, 258, 537, 302 };
 static const mu_area_t later_box = { 669, 258, 723, 302 };
@@ -31,7 +33,7 @@ unsigned p4_settings_deep_sleep_seconds(void)
 }
 
 static const char *const panes[] = {
-    [DISPLAY] = "Display",
+    [DISPLAY] = "Display", [SOUND] = "Sound",
     [POWER] = "Power", [ABOUT] = "About",
 };
 static mu_font_t font;
@@ -72,6 +74,34 @@ static void label(const mu_dc_t *dc, int x, int y, const char *text)
     mu_draw_text(dc, x, y, font, MU_RGB(0x222436), text);
 }
 
+/* A value in percent with its bar and buttons, and a switch below. */
+static void level_pane(const mu_dc_t *dc, const char *name, unsigned level, unsigned least, const char *option, bool on)
+{
+    char value[10];
+    snprintf(value, sizeof(value), "%u%%", level);
+    label(dc, 270, 175, name);
+    label(dc, 728 - mu_text_width(font, value), 175, value);
+    const mu_area_t track = mu_rect(358, 252, 286, 33);
+    bevel(dc, &track, 0xafb0bd, 0xe4e4eb);
+    fill(dc, 362, 256, 278 * level / MAX_LEVEL, 25, 0x8888c3);
+    button(dc, &minus_box, "-", level > least);
+    button(dc, &plus_box, "+", level < MAX_LEVEL);
+    label(dc, 270, 331, option);
+    button(dc, &toggle_box, on ? "On" : "Off", on);
+}
+
+/* Returns the level after a click at x, y. */
+static unsigned click_level(int x, int y, unsigned level, unsigned least)
+{
+    if (mu_has_point(&minus_box, x, y)) {
+        return level < least + LEVEL_STEP ? least : level - LEVEL_STEP;
+    }
+    if (mu_has_point(&plus_box, x, y)) {
+        return level > MAX_LEVEL - LEVEL_STEP ? MAX_LEVEL : level + LEVEL_STEP;
+    }
+    return level;
+}
+
 static void save_u8(const char *key, uint8_t value)
 {
     nvs_handle_t handle;
@@ -93,10 +123,13 @@ void p4_settings_init(mu_font_t face)
 {
     font = face;
     nvs_handle_t handle;
-    uint8_t level = DEFAULT_BRIGHTNESS, steps = DEEP_INITIAL;
+    uint8_t level = DEFAULT_BRIGHTNESS, steps = DEEP_INITIAL, flip = 0, volume = p4_music_volume(), mute = 0;
     if (nvs_open("settings", NVS_READONLY, &handle) == ESP_OK) {
         nvs_get_u8(handle, "brightness", &level);
         nvs_get_u8(handle, "lock_deep", &steps);
+        nvs_get_u8(handle, "flip", &flip);
+        nvs_get_u8(handle, "volume", &volume);
+        nvs_get_u8(handle, "mute", &mute);
         nvs_close(handle);
     }
     if (level < MIN_BRIGHTNESS || level > DEFAULT_BRIGHTNESS) {
@@ -105,6 +138,9 @@ void p4_settings_init(mu_font_t face)
     atomic_store(&brightness, level);
     atomic_store(&deep_steps, steps && steps <= DEEP_LIMIT ? steps : DEEP_INITIAL);
     panel_set_brightness(level);
+    panel_set_flipped(flip);
+    p4_music_set_volume(volume);
+    p4_music_mute(mute);
 }
 
 void p4_settings_draw(uint16_t *pixels)
@@ -139,17 +175,11 @@ void p4_settings_draw(uint16_t *pixels)
     }
 
     if (selected == DISPLAY) {
-        const unsigned level = atomic_load(&brightness);
-        char value[10];
-        snprintf(value, sizeof(value), "%u%%", level);
         label(&dc, 270, 116, "Display");
-        label(&dc, 270, 175, "Brightness");
-        label(&dc, 728 - mu_text_width(font, value), 175, value);
-        const mu_area_t track = mu_rect(358, 252, 286, 33);
-        bevel(&dc, &track, 0xafb0bd, 0xe4e4eb);
-        fill(&dc, 362, 256, 278 * level / 100, 25, 0x8888c3);
-        button(&dc, &minus_box, "-", level > MIN_BRIGHTNESS);
-        button(&dc, &plus_box, "+", level < DEFAULT_BRIGHTNESS);
+        level_pane(&dc, "Brightness", atomic_load(&brightness), MIN_BRIGHTNESS, "Upside down", panel_flipped());
+    } else if (selected == SOUND) {
+        label(&dc, 270, 116, "Sound");
+        level_pane(&dc, "Volume", p4_music_volume(), 0, "Mute", p4_music_muted());
     } else if (selected == POWER) {
         const unsigned seconds = p4_settings_deep_sleep_seconds(), steps = seconds / DEEP_STEP_S;
         char value[16];
@@ -209,18 +239,34 @@ bool p4_settings_click(int x, int y)
         save_u8("lock_deep", steps);
         return true;
     }
+    const bool toggled = mu_has_point(&toggle_box, x, y);
     if (selected == DISPLAY) {
-        unsigned level = atomic_load(&brightness);
-        if (mu_has_point(&minus_box, x, y) && level > MIN_BRIGHTNESS) {
-            level = level < MIN_BRIGHTNESS + BRIGHTNESS_STEP ? MIN_BRIGHTNESS : level - BRIGHTNESS_STEP;
-        } else if (mu_has_point(&plus_box, x, y) && level < DEFAULT_BRIGHTNESS) {
-            level = level > DEFAULT_BRIGHTNESS - BRIGHTNESS_STEP ? DEFAULT_BRIGHTNESS : level + BRIGHTNESS_STEP;
-        } else {
+        if (toggled) {
+            panel_set_flipped(!panel_flipped());
+            save_u8("flip", panel_flipped());
+            return true;
+        }
+        const unsigned before = atomic_load(&brightness), level = click_level(x, y, before, MIN_BRIGHTNESS);
+        if (level == before) {
             return false;
         }
         panel_set_brightness(level);
         atomic_store(&brightness, level);
         save_u8("brightness", level);
+        return true;
+    }
+    if (selected == SOUND) {
+        if (toggled) {
+            p4_music_mute(!p4_music_muted());
+            save_u8("mute", p4_music_muted());
+            return true;
+        }
+        const unsigned before = p4_music_volume(), level = click_level(x, y, before, 0);
+        if (level == before) {
+            return false;
+        }
+        p4_music_set_volume(level);
+        save_u8("volume", level);
         return true;
     }
     return false;

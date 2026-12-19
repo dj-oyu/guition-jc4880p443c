@@ -57,7 +57,8 @@
  * replaces the song, 0 only ends it, and a part without bytes marks the end of the song. Every
  * second, and more often while parts arrive, the P4 sends "svgmusic <song> <bytes> <state> <ms>":
  * how much it has without a gap (the sender goes on from there when that stops growing), 0 waiting
- * for bytes, 1 playing, or 2 over, and how far it has played. {"volume":<0 to 100>} sets the volume.
+ * for bytes, 1 playing, or 2 over, and how far it has played. {"volume":<0 to 100>} sets the volume;
+ * it does not end a mute from Settings.
  * After IDLE_US without a new scene or a touch, the pictures of p4_signage.c play
  * until either comes. */
 enum {

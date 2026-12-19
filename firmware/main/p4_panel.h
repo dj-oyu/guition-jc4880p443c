@@ -20,6 +20,9 @@ void panel_ui_update(panel_ui_update_fn draw);
  * The copy goes from top to bottom. */
 void panel_ui_wait_rows(unsigned y, unsigned height);
 void panel_set_brightness(unsigned percent);
+/* Turns the picture by 180 degrees, for a board mounted upside down. From the next frame on. */
+void panel_set_flipped(bool on);
+bool panel_flipped(void);
 /* Waits for what was queued. */
 esp_err_t panel_display_idle(void);
 esp_err_t panel_display_blank(bool blank);
