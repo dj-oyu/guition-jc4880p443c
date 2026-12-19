@@ -290,9 +290,19 @@ void p4_drawing_draw(uint16_t *pixels)
     draw_changes(pixels);
 }
 
+/* Once, at the start: later the internal RAM that it needs may be gone. */
+static jpeg_encoder_handle_t open_encoder(void)
+{
+    static jpeg_encoder_handle_t encoder;
+    static const jpeg_encode_engine_cfg_t engine = { .timeout_ms = 300 };
+    if (!encoder && jpeg_new_encoder_engine(&engine, &encoder) != ESP_OK) {
+        encoder = NULL;
+    }
+    return encoder;
+}
+
 static void take_shot(const uint16_t *pixels)
 {
-    static const jpeg_encode_engine_cfg_t engine = { .timeout_ms = 300 };
     static const jpeg_encode_memory_alloc_cfg_t memory = { .buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER };
     jpeg_encode_cfg_t config = {
         .width = P4_UI_WIDTH, .height = P4_UI_HEIGHT, .src_type = JPEG_ENCODE_IN_FORMAT_RGB565,
@@ -300,19 +310,18 @@ static void take_shot(const uint16_t *pixels)
     };
     const uint32_t bytes = P4_UI_WIDTH * P4_UI_HEIGHT * sizeof(*pixels);
     const int64_t start = esp_timer_get_time();
-    jpeg_encoder_handle_t encoder = NULL;
+    const jpeg_encoder_handle_t encoder = open_encoder();
     size_t capacity = 0;
     uint32_t size = 0;
     uint8_t *const jpeg = jpeg_alloc_encoder_mem(bytes, &memory, &capacity);
     shot_length = 0;
-    if (jpeg && jpeg_new_encoder_engine(&engine, &encoder) == ESP_OK) {
+    if (jpeg && encoder) {
         for (config.image_quality = 60; config.image_quality && !shot_length; config.image_quality -= 20) {
             if (jpeg_encoder_process(encoder, &config, (const uint8_t *)pixels, bytes, jpeg, capacity, &size) != ESP_OK ||
                 mbedtls_base64_encode((unsigned char *)drawing->shot, SHOT_SIZE, &shot_length, jpeg, size)) {
                 shot_length = 0; /* too large: try again with a lower quality */
             }
         }
-        jpeg_del_encoder_engine(encoder);
     }
     free(jpeg);
     shot_crc = esp_rom_crc32_le(0, (const uint8_t *)drawing->shot, shot_length);
@@ -678,6 +687,7 @@ void p4_drawing_open(mu_font_t face)
     font = face;
     p4_video_open(request_update);
     if (!drawing) {
+        open_encoder();
         lock = xSemaphoreCreateMutex();
         drawing = heap_caps_calloc(1, sizeof(*drawing), MALLOC_CAP_SPIRAM);
         if (drawing && lock) {

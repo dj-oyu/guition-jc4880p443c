@@ -10,6 +10,10 @@ idf_component_register(
 # These touch every pixel of a picture.
 set_source_files_properties("p4_video.c" "p4_video_rgb.c" PROPERTIES COMPILE_OPTIONS "-O3")
 
+# The H.264 decoder's memory: see p4_video.c.
+target_link_options(${COMPONENT_LIB} INTERFACE
+    "-Wl,--wrap=heap_caps_malloc_prefer" "-Wl,--wrap=heap_caps_calloc_prefer")
+
 # tools/idf.ps1 -SignageBench: play each signage page for a few seconds and log its speed.
 if(SIGNAGE_BENCH)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_SIGNAGE_BENCH)

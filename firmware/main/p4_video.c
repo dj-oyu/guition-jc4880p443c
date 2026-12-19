@@ -63,6 +63,21 @@ static p4_video_colors_t *colors;
 static uint16_t *lines;  /* panel task: two rows before they are enlarged */
 static _Atomic unsigned drawn, draw_us;
 
+/* The decoder asks for its memory here, and nothing else in this firmware does (see CMakeLists.txt). It
+ * wants internal RAM first. That runs out, and then the heap gives it RTC RAM, where the decoder's vector
+ * instructions fault; it would also leave none for screenshots. So it all comes from PSRAM. */
+void *__wrap_heap_caps_malloc_prefer(size_t size, size_t count, ...)
+{
+    (void)count;
+    return heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+}
+
+void *__wrap_heap_caps_calloc_prefer(size_t n, size_t size, size_t count, ...)
+{
+    (void)count;
+    return heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM);
+}
+
 static uint32_t little(const uint8_t *from, unsigned count)
 {
     uint32_t value = 0;
