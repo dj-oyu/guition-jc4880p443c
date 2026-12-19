@@ -14,6 +14,10 @@ set_source_files_properties("p4_video.c" "p4_video_rgb.c" PROPERTIES COMPILE_OPT
 target_link_options(${COMPONENT_LIB} INTERFACE
     "-Wl,--wrap=heap_caps_malloc_prefer" "-Wl,--wrap=heap_caps_calloc_prefer")
 
+# Received bytes got lost whenever something was sent over USB: see p4_usb_fix.h.
+idf_component_get_property(usb_lib esp_driver_usb_serial_jtag COMPONENT_LIB)
+target_compile_options(${usb_lib} PRIVATE "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/p4_usb_fix.h\"")
+
 # tools/idf.ps1 -SignageBench: play each signage page for a few seconds and log its speed.
 if(SIGNAGE_BENCH)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE GUITION_SIGNAGE_BENCH)

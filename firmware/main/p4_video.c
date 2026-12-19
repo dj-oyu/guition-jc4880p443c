@@ -627,13 +627,15 @@ int p4_video_report(char line[P4_VIDEO_LINE])
     }
     xSemaphoreTake(lock, portMAX_DELAY);
     const uint32_t id = clip.id, shown = clip.shown;
-    const bool live = clip.live, gap = clip.gap && (clip.received != gap_at || id != told_id);
     const size_t received = clip.received;
-    clip.gap = false;
+    const bool live = clip.live, missing = clip.gap && (received != gap_at || id != told_id);
+    const bool gap = missing && received == told && id == told_id; /* else first how much came before it */
+    clip.gap = missing && !gap;
     const state_t state = clip.state;
     xSemaphoreGive(lock);
     const int64_t now = esp_timer_get_time();
-    const bool news = id != told_id || state != told_state || gap;
+    /* A live stream waits after each picture: no news, and the sender would take it for a missing part. */
+    const bool news = id != told_id || missing || (state != told_state && (!live || state == OVER));
     if (!id || id == DEMO || (!news && now - told_at < (received != told ? LINK_MS : BEAT_MS) * 1000)) {
         return 0;
     }
