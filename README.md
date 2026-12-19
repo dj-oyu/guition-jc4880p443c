@@ -58,10 +58,24 @@ port, for tests:
 python tools/send_music.py COM5 song.ogg --volume 40
 ```
 
+## Video
+
+The P4 plays a silent H.264 clip in the middle of the screen, enlarged by a whole number. The clip
+is constrained baseline, up to 800x480, and is kept whole in PSRAM (4 MB), so it can repeat without
+being sent again. It covers the drawing until it ends, a touch, or sleep. The P4 decodes in software:
+a clip that is too fast for it plays slower, and the log says how long each picture took.
+
+[`tools/send_video.py`](tools/send_video.py) converts a video with ffmpeg and sends it, for tests.
+`test` is a moving test picture:
+
+```powershell
+python tools/send_video.py COM5 test --size 240x240 --fps 16 --times 3
+```
+
 ## Build
 
 `firmware/` is an ordinary ESP-IDF 5.5.4 project for the ESP32-P4 rev 3.x. The first build
-downloads one component, Espressif's `esp_audio_codec`, for its Opus decoder. With ESP-IDF activated:
+downloads two components from Espressif: `esp_audio_codec` for its Opus decoder and `esp_h264` for its H.264 decoder. With ESP-IDF activated:
 
 ```text
 cd firmware
@@ -101,6 +115,7 @@ vector code against the C code.
 | `firmware/main/p4_drawing.c` | Packets from StackChan, touches, page turns, screenshots |
 | `firmware/main/p4_svg_draw.c` | Rendering the changed areas with both cores |
 | `firmware/main/p4_music.c` | Songs from StackChan: buffer, Opus decoder, codec, amplifier |
+| `firmware/main/p4_video.c`, `p4_video_rgb.c` | Clips: buffer, H.264 decoder, colors |
 | `firmware/main/p4_signage.c` | Pictures shown while StackChan is quiet |
 | `firmware/main/p4_ui.c`, `p4_settings.c`, `p4_standby.c` | Touch loop, settings, sleep |
 | `firmware/main/p4_panel.c`, `p4_touch.c`, `p4_touch_lp*.c` | ST7701 panel, GT911 touch, touch in deep sleep |

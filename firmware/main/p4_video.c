@@ -1,0 +1,429 @@
+#include "p4_video.h"
+
+#include <inttypes.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_h264_dec_sw.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "p4_panel.h"
+#include "p4_video_rgb.h"
+
+/* A clip is kept whole in PSRAM, like a song, so it can be repeated without sending it again.
+ * A task decodes it (the P4 has no hardware for that) into one picture, and the panel task
+ * copies that to the middle of the screen, enlarged by a whole number. */
+enum {
+    CLIP_SIZE = 4 * 1024 * 1024, /* the rest of a longer clip is dropped */
+    CLIP_AHEAD = 16 * 1024,      /* play from here on */
+    HEAD = 4,                    /* pictures per second and times to play */
+    UNIT_MAX = 128 * 1024,       /* bytes in a picture */
+    STACK = 16 * 1024,
+    PRIORITY = 3,                /* below the receiver and drawing */
+    CORE = 0,                    /* the panel task is on the other one */
+    LINK_MS = 200,               /* between reports while bytes arrive */
+    BEAT_MS = 1000,              /* between reports otherwise */
+    GIVE_UP_MS = 10000,          /* without data in the middle of a clip */
+    LOG_US = 5000000,
+};
+
+typedef enum { WAITING, PLAYING, OVER } state_t;
+
+static const char *const tag = "video";
+
+static struct {
+    uint32_t id; /* 0: none */
+    size_t received, read;
+    bool ended;  /* all of it has come */
+    state_t state;
+    unsigned fps, times, round;
+    uint32_t shown; /* pictures */
+} clip;                  /* under lock, like the bytes */
+static uint8_t *bytes;   /* HEAD, then the pictures, each after its length */
+static uint8_t *unit;    /* video task: the picture to decode */
+static SemaphoreHandle_t lock;
+static TaskHandle_t player;
+static void (*on_change)(void);
+static _Atomic bool showing;
+
+static struct {
+    uint16_t *pixels;
+    unsigned width, height, number;
+} picture;               /* under picture_lock */
+static SemaphoreHandle_t picture_lock;
+static _Atomic unsigned drawn, draw_us;
+
+static uint32_t little(const uint8_t *from, unsigned count)
+{
+    uint32_t value = 0;
+    while (count--) {
+        value = value << 8 | from[count];
+    }
+    return value;
+}
+
+/* Copies the next coded picture. Returns its size, or 0 when there is none now. */
+static size_t next_unit(uint32_t *id, state_t *state, unsigned *fps)
+{
+    size_t size = 0;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (clip.state == WAITING && clip.id && (clip.ended || clip.received - clip.read >= CLIP_AHEAD)) {
+        clip.state = PLAYING;
+        if (!clip.read && clip.received > HEAD) {
+            clip.fps = little(bytes, 2);
+            clip.times = little(bytes + 2, 2);
+            clip.read = HEAD;
+        }
+        if (!clip.fps) {
+            ESP_LOGW(tag, "Not a clip");
+            clip.state = OVER;
+        }
+    }
+    if (clip.state == PLAYING) {
+        if (clip.ended && clip.read == clip.received) {
+            ++clip.round;
+            if (clip.times && clip.round >= clip.times) {
+                clip.state = OVER;
+            } else {
+                clip.read = HEAD;
+            }
+        }
+        const size_t left = clip.received - clip.read;
+        const size_t next = left >= 4 ? little(bytes + clip.read, 4) : 0;
+        if (clip.state == OVER) {
+        } else if (left >= 4 && (!next || next > UNIT_MAX)) {
+            ESP_LOGW(tag, "No picture at byte %u", (unsigned)clip.read);
+            clip.state = OVER;
+        } else if (left >= 4 && left - 4 >= next) {
+            memcpy(unit, bytes + clip.read + 4, next);
+            clip.read += 4 + next;
+            size = next;
+        } else {
+            clip.state = clip.ended ? OVER : WAITING;
+        }
+    }
+    *id = clip.id;
+    *state = clip.state;
+    *fps = clip.fps;
+    xSemaphoreGive(lock);
+    return size;
+}
+
+static void end_clip(uint32_t id)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (clip.id == id) {
+        clip.state = OVER;
+    }
+    xSemaphoreGive(lock);
+}
+
+/* Returns the decoded picture (I420, valid until the next call), or NULL. */
+static const uint8_t *decode(esp_h264_dec_handle_t decoder, size_t size, esp_h264_resolution_t *resolution)
+{
+    esp_h264_dec_in_frame_t in = { .raw_data = { .buffer = unit, .len = size } };
+    const uint8_t *found = NULL;
+    unsigned stuck = 0;
+    while (in.raw_data.len) { /* a part of the unit each time */
+        esp_h264_dec_out_frame_t out = { 0 };
+        in.consume = 0;
+        if (esp_h264_dec_process(decoder, &in, &out) != ESP_H264_ERR_OK || (!in.consume && ++stuck > 4)) {
+            return NULL;
+        }
+        if (out.out_size) {
+            found = out.outbuf;
+        }
+        in.raw_data.buffer += in.consume;
+        in.raw_data.len -= in.consume;
+    }
+    esp_h264_dec_param_sw_handle_t parameters;
+    if (!found || esp_h264_dec_sw_get_param_hd(decoder, &parameters) != ESP_H264_ERR_OK ||
+        esp_h264_dec_get_resolution(parameters, resolution) != ESP_H264_ERR_OK) {
+        return NULL;
+    }
+    return found;
+}
+
+/* Returns false when the picture does not fit the screen or the memory. */
+static bool publish(uint32_t id, const uint8_t *i420, esp_h264_resolution_t size)
+{
+    bool ok = size.width && size.height && size.width <= P4_UI_WIDTH && size.height <= P4_UI_HEIGHT;
+    xSemaphoreTake(picture_lock, portMAX_DELAY);
+    if (ok && (size.width != picture.width || size.height != picture.height)) {
+        heap_caps_free(picture.pixels);
+        picture.pixels = heap_caps_malloc(size.width * size.height * sizeof(*picture.pixels), MALLOC_CAP_SPIRAM);
+        picture.width = picture.pixels ? size.width : 0;
+        picture.height = picture.pixels ? size.height : 0;
+        ok = picture.pixels;
+    }
+    if (ok) {
+        p4_video_rgb(picture.pixels, i420, size.width, size.height);
+        ++picture.number;
+    }
+    xSemaphoreGive(picture_lock);
+    if (!ok) {
+        ESP_LOGE(tag, "No room for %ux%u", size.width, size.height);
+        return false;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (clip.id == id && clip.state == PLAYING) { /* else it was stopped meanwhile */
+        ++clip.shown;
+        atomic_store(&showing, true);
+    }
+    xSemaphoreGive(lock);
+    on_change();
+    return true;
+}
+
+static void play(void *context)
+{
+    (void)context;
+    esp_h264_dec_handle_t decoder = NULL;
+    uint32_t current = 0;
+    unsigned frames = 0, waits = 0, bad = 0, slowest = 0;
+    int64_t decoding = 0, coloring = 0, due = 0, logged = 0;
+    for (;;) {
+        uint32_t id;
+        state_t state;
+        unsigned fps;
+        const size_t size = next_unit(&id, &state, &fps);
+        const bool last = id != current || (state == OVER && decoder);
+        const int64_t at = esp_timer_get_time();
+        if (frames && (last || at - logged >= LOG_US)) {
+            const unsigned copies = atomic_exchange(&drawn, 0), copying = atomic_exchange(&draw_us, 0);
+            ESP_LOGI(tag, "clip %" PRIu32 ": %u pictures in %u ms, decode %u us (most %u), colors %u us, "
+                     "%u drawn in %u us each, %u waits for data, %u bad, %u bytes of stack left", current, frames,
+                     (unsigned)((at - logged) / 1000), (unsigned)(decoding / frames), slowest, (unsigned)(coloring / frames),
+                     copies, copies ? copying / copies : 0, waits, bad, (unsigned)uxTaskGetStackHighWaterMark(NULL));
+            frames = waits = bad = slowest = 0;
+            decoding = coloring = 0;
+            logged = at;
+        }
+        if (last) {
+            if (decoder) {
+                esp_h264_dec_close(decoder);
+                esp_h264_dec_del(decoder);
+                decoder = NULL;
+            }
+            current = id;
+            due = 0;
+        }
+        if (!size) {
+            if (state == OVER || !id) {
+                while (due && state == OVER && atomic_load(&showing) && esp_timer_get_time() < due) {
+                    vTaskDelay(1); /* the last picture has its time too */
+                }
+                xSemaphoreTake(lock, portMAX_DELAY);
+                const bool hide = clip.state == OVER || !clip.id; /* else the next clip takes over without a gap */
+                if (hide) {
+                    atomic_store(&showing, false);
+                }
+                xSemaphoreGive(lock);
+                if (hide) {
+                    on_change();
+                }
+            } else if (due) {
+                ++waits; /* ran dry in the middle */
+                due = 0;
+            }
+            if (!ulTaskNotifyTake(pdTRUE, state == WAITING && id ? pdMS_TO_TICKS(GIVE_UP_MS) : portMAX_DELAY)) {
+                ESP_LOGW(tag, "The rest of the clip does not come");
+                end_clip(id);
+            }
+            continue;
+        }
+        if (!decoder) {
+            const esp_h264_dec_cfg_sw_t config = { .pic_type = ESP_H264_RAW_FMT_I420 };
+            if (esp_h264_dec_sw_new(&config, &decoder) != ESP_H264_ERR_OK || esp_h264_dec_open(decoder) != ESP_H264_ERR_OK) {
+                ESP_LOGE(tag, "Not enough memory for the decoder");
+                end_clip(id);
+                continue;
+            }
+            logged = esp_timer_get_time();
+        }
+        esp_h264_resolution_t resolution;
+        const int64_t start = esp_timer_get_time();
+        const uint8_t *const i420 = decode(decoder, size, &resolution);
+        const unsigned spent = (unsigned)(esp_timer_get_time() - start);
+        if (!i420) {
+            ++bad;
+            vTaskDelay(1);
+            continue;
+        }
+        ++frames;
+        decoding += spent;
+        slowest = spent > slowest ? spent : slowest;
+        /* Every picture is shown. A decoder that is too slow makes the clip slow, not jerky. */
+        const int64_t period = 1000000 / fps;
+        while (esp_timer_get_time() < due) {
+            vTaskDelay(1);
+        }
+        const int64_t now = esp_timer_get_time();
+        due = now - due > period ? now + period : due + period;
+        if (!publish(id, i420, resolution)) {
+            end_clip(id);
+        }
+        coloring += esp_timer_get_time() - now;
+    }
+}
+
+void p4_video_open(void (*changed)(void))
+{
+    on_change = changed;
+}
+
+static bool prepare(void)
+{
+    if (player) {
+        return true;
+    }
+    if (!lock) {
+        lock = xSemaphoreCreateMutex();
+    }
+    if (!picture_lock) {
+        picture_lock = xSemaphoreCreateMutex();
+    }
+    if (!bytes) {
+        bytes = heap_caps_malloc(CLIP_SIZE, MALLOC_CAP_SPIRAM);
+    }
+    if (!unit) {
+        unit = heap_caps_malloc(UNIT_MAX, MALLOC_CAP_SPIRAM);
+    }
+    if (!lock || !picture_lock || !bytes || !unit ||
+        xTaskCreatePinnedToCoreWithCaps(play, "video", STACK, NULL, PRIORITY, &player, CORE, MALLOC_CAP_SPIRAM) != pdPASS) {
+        ESP_LOGE(tag, "Not enough memory");
+        player = NULL;
+        return false;
+    }
+    return true;
+}
+
+void p4_video_take(const uint8_t *payload, size_t size)
+{
+    uint32_t head[2]; /* clip, offset */
+    if (size < sizeof(head)) {
+        return;
+    }
+    memcpy(head, payload, sizeof(head));
+    payload += sizeof(head);
+    size -= sizeof(head);
+    if (!head[0]) {
+        p4_video_stop();
+        return;
+    }
+    if (!prepare()) {
+        return;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (head[0] != clip.id && !head[1]) {
+        memset(&clip, 0, sizeof(clip));
+        clip.id = head[0];
+    }
+    if (head[0] == clip.id && head[1] == clip.received && !clip.ended) { /* else the sender goes back */
+        if (size > CLIP_SIZE - clip.received) {
+            ESP_LOGW(tag, "The clip is too long");
+            size = 0;
+        }
+        memcpy(bytes + clip.received, payload, size);
+        clip.received += size;
+        clip.ended = !size;
+    }
+    xSemaphoreGive(lock);
+    xTaskNotifyGive(player);
+}
+
+void p4_video_stop(void)
+{
+    if (!player) {
+        return;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    clip.state = OVER;
+    atomic_store(&showing, false);
+    xSemaphoreGive(lock);
+    xTaskNotifyGive(player);
+    on_change();
+}
+
+bool p4_video_showing(void)
+{
+    return atomic_load(&showing);
+}
+
+bool p4_video_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
+{
+    static unsigned width, height, number; /* of the picture in pixels */
+    if (!atomic_load(&showing)) {
+        return false;
+    }
+    const int64_t start = esp_timer_get_time();
+    xSemaphoreTake(picture_lock, portMAX_DELAY);
+    const unsigned w = picture.width, h = picture.height;
+    if (!w || (!fresh && number == picture.number)) {
+        xSemaphoreGive(picture_lock);
+        *changed = (svg_rect_t){ 0 };
+        return w;
+    }
+    const unsigned across = P4_UI_WIDTH / w, down = P4_UI_HEIGHT / h, scale = across < down ? across : down;
+    const unsigned x = (P4_UI_WIDTH - w * scale) / 2, y = (P4_UI_HEIGHT - h * scale) / 2;
+    if (fresh || w != width || h != height) {
+        panel_ui_wait_rows(0, P4_UI_HEIGHT);
+        memset(pixels, 0, P4_UI_WIDTH * P4_UI_HEIGHT * sizeof(*pixels));
+        *changed = (svg_rect_t){ 0, 0, P4_UI_WIDTH, P4_UI_HEIGHT };
+    } else {
+        panel_ui_wait_rows(y, h * scale);
+        *changed = (svg_rect_t){ (uint16_t)x, (uint16_t)y, (uint16_t)(w * scale), (uint16_t)(h * scale) };
+    }
+    const uint16_t *in = picture.pixels;
+    uint16_t *out = pixels + y * P4_UI_WIDTH + x;
+    for (unsigned row = 0; row < h; ++row, in += w, out += scale * P4_UI_WIDTH) {
+        uint16_t *to = out;
+        for (unsigned i = 0; i < w; ++i) {
+            for (unsigned copy = 0; copy < scale; ++copy) {
+                *to++ = in[i];
+            }
+        }
+        for (unsigned copy = 1; copy < scale; ++copy) {
+            memcpy(out + copy * P4_UI_WIDTH, out, w * scale * sizeof(*out));
+        }
+    }
+    width = w;
+    height = h;
+    number = picture.number;
+    xSemaphoreGive(picture_lock);
+    atomic_fetch_add(&drawn, 1);
+    atomic_fetch_add(&draw_us, (unsigned)(esp_timer_get_time() - start));
+    return true;
+}
+
+int p4_video_report(char line[P4_VIDEO_LINE])
+{
+    static uint32_t told_id;
+    static size_t told;
+    static state_t told_state;
+    static int64_t told_at;
+    if (!player) {
+        return 0;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const uint32_t id = clip.id, shown = clip.shown;
+    const size_t received = clip.received;
+    const state_t state = clip.state;
+    xSemaphoreGive(lock);
+    const int64_t now = esp_timer_get_time();
+    const bool news = id != told_id || state != told_state;
+    if (!id || (!news && now - told_at < (received != told ? LINK_MS : BEAT_MS) * 1000)) {
+        return 0;
+    }
+    told_id = id;
+    told = received;
+    told_state = state;
+    told_at = now;
+    return snprintf(line, P4_VIDEO_LINE, "\nsvgvideo %" PRIu32 " %u %d %" PRIu32 "\n", id, (unsigned)received, state, shown);
+}
