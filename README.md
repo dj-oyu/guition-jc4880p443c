@@ -32,7 +32,8 @@ StackChan's `firmware/agent/svg_bridge.py <StackChan port> --to <P4 port>`.
   previous page. StackChan can ask for the picture on the screen and gets a JPEG.
 - **Signage** plays the pictures in the `storage` partition after two minutes
   without a new scene or a touch. Either one ends it.
-- **Settings** opens from the button at the bottom right. It sets the brightness,
+- **Settings** opens from the button at the bottom right. It sets the brightness
+  and turns the picture upside down, for a board mounted that way. **Sound** has the volume and mute,
   and **Sleep now** under **Power** turns the display off. With an active USB
   connection only the backlight goes off. Otherwise the P4 enters light sleep,
   then deep sleep after the set time. Touch the screen to wake it. A new scene
@@ -46,7 +47,9 @@ The packets are described at the top of
 The P4 plays a song on a speaker at CN1, through the board's ES8311 codec and amplifier.
 The song is Opus, 48 kHz mono, and is kept whole in PSRAM (4 MB, over 5 minutes at 100 kbit/s).
 Sound starts after the first 16 KB, so it does not wait for the rest. Drawing goes on meanwhile.
-Sleep ends the song. The sender sets the volume (0 to 100, 60 at startup).
+Sleep ends the song. The sender and **Sound** in Settings set the same
+volume (0 to 100, 60 at first). Only what is set on the screen is kept for the next start. Only the
+screen mutes and unmutes; a muted song plays on in silence.
 
 [`tools/send_music.py`](tools/send_music.py) sends a song from a PC over the P4's USB serial
 port, for tests:
@@ -77,10 +80,10 @@ and its tools in `work/idf-tools`. Without arguments it builds:
 Flashing writes the bootloader, partition table, and app. The signage pictures in
 the `storage` partition stay.
 
-The NVS partition now holds only the brightness and the deep-sleep delay. Firmware
+The NVS partition now holds only what Settings saves. Firmware
 up to `08b81ea` also left its camera URL, model API key, and relay token there, and
 Agent files at 0xd20000. Erase both areas once when you replace that firmware. The
-brightness returns to 100% and the delay to 2 minutes:
+settings return to their defaults:
 
 ```text
 python -m esptool --chip esp32p4 -p PORT erase_region 0xb000 0x6000

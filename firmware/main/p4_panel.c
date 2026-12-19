@@ -50,6 +50,7 @@ static SemaphoreHandle_t refresh, finished;
 static SemaphoreHandle_t handed, presented;
 static EventGroupHandle_t free_rows; /* a bit for each STRIP rows that may be drawn */
 static panel_ui_rect_t rotating;     /* the region of pixels to rotate */
+static bool turned;                  /* the frame in rotating is upside down */
 static bool frame_handed;            /* panel task: presented was not taken yet */
 static StaticSemaphore_t refresh_storage;
 static void *framebuffer[2];
@@ -60,6 +61,7 @@ static panel_ui_rect_t previous_ui_change;
 static bool partial_ui_active;
 static _Atomic unsigned brightness = 100;
 static _Atomic bool backlight_on;
+static _Atomic bool flipped;
 
 static esp_err_t set_backlight_duty(unsigned percent)
 {
@@ -73,6 +75,16 @@ void panel_set_brightness(unsigned percent)
     if (atomic_load(&backlight_on)) {
         ESP_ERROR_CHECK_WITHOUT_ABORT(set_backlight_duty(percent));
     }
+}
+
+void panel_set_flipped(bool on)
+{
+    atomic_store(&flipped, on);
+}
+
+bool panel_flipped(void)
+{
+    return atomic_load(&flipped);
 }
 
 static bool IRAM_ATTR on_refresh(esp_lcd_panel_handle_t handle, esp_lcd_dpi_panel_event_data_t *event, void *ctx)
@@ -209,6 +221,12 @@ static esp_err_t present_ui_change(panel_ui_rect_t changed)
     p4_svg_draw_bench.scanout += (unsigned)(esp_timer_get_time() - timed);
 #endif
     const panel_ui_rect_t full = { 0, 0, P4_UI_WIDTH, P4_UI_HEIGHT };
+    const bool turn = atomic_load(&flipped);
+    if (turn != turned) { /* neither scanout buffer has anything of use */
+        turned = turn;
+        partial_ui_active = false;
+        changed = full;
+    }
     /* Each scanout buffer last held a different UI frame. Reapply the prior change too. */
     rotating = partial_ui_active ? whole_ppa_units(merge_ui_change(previous_ui_change, changed)) : full;
     // Even a full catch-up leaves only this change missing from the old front buffer.
@@ -220,6 +238,12 @@ static esp_err_t present_ui_change(panel_ui_rect_t changed)
     return ESP_OK;
 }
 
+/* The first LCD row of these columns of the picture. */
+static unsigned lcd_row(panel_ui_rect_t part)
+{
+    return turned ? part.x : P4_UI_WIDTH - part.x - part.width;
+}
+
 static esp_err_t rotate(unsigned back, panel_ui_rect_t part)
 {
     const ppa_srm_oper_config_t transform = {
@@ -227,9 +251,11 @@ static esp_err_t rotate(unsigned back, panel_ui_rect_t part)
                 .block_offset_x = part.x, .block_offset_y = part.y,
                 .block_w = part.width, .block_h = part.height, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
         .out = { .buffer = framebuffer[back], .buffer_size = FRAME_BYTES, .pic_w = WIDTH, .pic_h = HEIGHT,
-                 .block_offset_x = part.y, .block_offset_y = P4_UI_WIDTH - part.x - part.width,
+                 .block_offset_x = turned ? P4_UI_HEIGHT - part.y - part.height : part.y,
+                 .block_offset_y = lcd_row(part),
                  .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
-        .scale_x = 1, .scale_y = 1, .rotation_angle = PPA_SRM_ROTATION_ANGLE_90,
+        .scale_x = 1, .scale_y = 1,
+        .rotation_angle = turned ? PPA_SRM_ROTATION_ANGLE_270 : PPA_SRM_ROTATION_ANGLE_90,
         .mode = PPA_TRANS_MODE_BLOCKING,
     };
     return ppa_do_scale_rotate_mirror(ppa, &transform);
@@ -256,7 +282,7 @@ static void rotate_task(void *arg)
         p4_svg_draw_bench.rotate += (unsigned)(esp_timer_get_time() - timed);
 #endif
         if (result == ESP_OK) {
-            const unsigned y = P4_UI_WIDTH - rotating.x - rotating.width;
+            const unsigned y = lcd_row(rotating);
             result = submit_frame(back, y, y + rotating.width);
         }
         atomic_store(&ui_result, result);
