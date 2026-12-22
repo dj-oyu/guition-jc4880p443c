@@ -17,6 +17,9 @@ CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 CONFIG_CACHE_L2_CACHE_512KB=y
 CONFIG_CACHE_L2_CACHE_LINE_128B=y
 
+# The H.264 decoder would take 22 KB of the internal RAM, also while no clip plays. Screenshots need some.
+CONFIG_ESP_H264_DECODER_IRAM=n
+
 # Saving a setting disables the flash cache while the LCD is scanning out.
 CONFIG_LCD_DSI_ISR_CACHE_SAFE=y
 

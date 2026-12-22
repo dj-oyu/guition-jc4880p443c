@@ -17,6 +17,7 @@
 #include "p4_touch.h"
 #include "p4_touch_lp.h"
 #include "p4_ui.h"
+#include "p4_video.h"
 
 enum { TOUCH_WAKE_PIN = GPIO_NUM_21 };
 
@@ -230,6 +231,7 @@ bool p4_standby_service(void)
     }
     requested = false;
     p4_music_stop();
+    p4_video_stop();
     last_wake_cause = ESP_SLEEP_WAKEUP_UNDEFINED;
     uint64_t gpio = 0;
     bool touch_polled = false;

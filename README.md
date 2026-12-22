@@ -31,7 +31,9 @@ StackChan's `firmware/agent/svg_bridge.py <StackChan port> --to <P4 port>`.
   parts of the drawing under the finger. A sideways swipe asks for the next or
   previous page. StackChan can ask for the picture on the screen and gets a JPEG.
 - **Signage** plays the pictures in the `storage` partition after two minutes
-  without a new scene or a touch. Either one ends it.
+  without a new scene or a touch. Either one ends it. A clip or live video covers it, and it goes on
+  when that ends. If StackChan has drawn nothing, it also begins when that ends, without the two minutes.
+- **Demo** repeats the clip in the `demo` partition instead, if `storage` holds no pictures.
 - **Settings** opens from the button at the bottom right. It sets the brightness
   and turns the picture upside down, for a board mounted that way. **Sound** has the volume and mute,
   and **Sleep now** under **Power** turns the display off. With an active USB
@@ -58,10 +60,36 @@ port, for tests:
 python tools/send_music.py COM5 song.ogg --volume 40
 ```
 
+## Video
+
+The P4 plays a silent H.264 clip in the middle of the screen, enlarged by a whole number. The clip
+is constrained baseline, up to 800x480, and is kept whole in PSRAM (4 MB), so it can repeat without
+being sent again. It covers the drawing until it ends, a touch, or sleep. The P4 decodes in software:
+a clip that is too fast for it plays slower, and the log says how long each picture took.
+
+[`tools/send_video.py`](tools/send_video.py) converts a video with ffmpeg and sends it, for tests.
+`test` is a moving test picture:
+
+```powershell
+python tools/send_video.py COM5 test --size 240x240 --fps 16 --times 3
+```
+
+Live video is shown as it comes: a keyframe every second or two, each picture behind the 8-byte header
+of Muse's `VIDEO.md`. The packets are described in
+[`p4_drawing.c`](firmware/main/p4_drawing.c). `--live` sends a video that way. When the stream ends,
+or nothing comes for 2 seconds, the signage or the drawing comes back.
+
+The demo, for a board without signage pictures, is a file from `--save`, up to 3 MB, written to its own partition:
+
+```powershell
+python tools/send_video.py - film.mp4 --size 400x240 --fps 24 --save demo.clip
+python -m esptool --chip esp32p4 -p COM5 write-flash 0x420000 demo.clip
+```
+
 ## Build
 
 `firmware/` is an ordinary ESP-IDF 5.5.4 project for the ESP32-P4 rev 3.x. The first build
-downloads one component, Espressif's `esp_audio_codec`, for its Opus decoder. With ESP-IDF activated:
+downloads two components from Espressif: `esp_audio_codec` for its Opus decoder and `esp_h264` for its H.264 decoder. With ESP-IDF activated:
 
 ```text
 cd firmware
@@ -78,7 +106,7 @@ and its tools in `work/idf-tools`. Without arguments it builds:
 ```
 
 Flashing writes the bootloader, partition table, and app. The signage pictures in
-the `storage` partition stay.
+the `storage` partition and the demo stay.
 
 The NVS partition now holds only what Settings saves. Firmware
 up to `08b81ea` also left its camera URL, model API key, and relay token there, and
@@ -101,6 +129,7 @@ vector code against the C code.
 | `firmware/main/p4_drawing.c` | Packets from StackChan, touches, page turns, screenshots |
 | `firmware/main/p4_svg_draw.c` | Rendering the changed areas with both cores |
 | `firmware/main/p4_music.c` | Songs from StackChan: buffer, Opus decoder, codec, amplifier |
+| `firmware/main/p4_video.c`, `p4_video_rgb.c` | Clips, live video, demo: buffer, H.264 decoder, colors |
 | `firmware/main/p4_signage.c` | Pictures shown while StackChan is quiet |
 | `firmware/main/p4_ui.c`, `p4_settings.c`, `p4_standby.c` | Touch loop, settings, sleep |
 | `firmware/main/p4_panel.c`, `p4_touch.c`, `p4_touch_lp*.c` | ST7701 panel, GT911 touch, touch in deep sleep |
