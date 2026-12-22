@@ -30,10 +30,10 @@ StackChan's `firmware/agent/svg_bridge.py <StackChan port> --to <P4 port>`.
 - **Drawing** opens at startup and shows what StackChan sends. A tap reports the
   parts of the drawing under the finger. A sideways swipe asks for the next or
   previous page. StackChan can ask for the picture on the screen and gets a JPEG.
-- **Demo** repeats the clip in the `demo` partition at the start, after a clip or live video, and
-  after two minutes without a new drawing or a touch. A touch ends it.
-- **Signage** plays the pictures in the `storage` partition, if there is no demo, after two minutes
-  without a new scene or a touch. Either one ends it.
+- **Signage** plays the pictures in the `storage` partition after two minutes
+  without a new scene or a touch. Either one ends it. A clip or live video covers it, and it goes on
+  when that ends. If StackChan has drawn nothing, it also begins when that ends, without the two minutes.
+- **Demo** repeats the clip in the `demo` partition instead, if `storage` holds no pictures.
 - **Settings** opens from the button at the bottom right. It sets the brightness
   and turns the picture upside down, for a board mounted that way. **Sound** has the volume and mute,
   and **Sleep now** under **Power** turns the display off. With an active USB
@@ -77,9 +77,9 @@ python tools/send_video.py COM5 test --size 240x240 --fps 16 --times 3
 Live video is shown as it comes: a keyframe every second or two, each picture behind the 8-byte header
 of Muse's `VIDEO.md`. The packets are described in
 [`p4_drawing.c`](firmware/main/p4_drawing.c). `--live` sends a video that way. When the stream ends,
-the demo comes back.
+or nothing comes for 2 seconds, the signage or the drawing comes back.
 
-The demo is a file from `--save`, up to 3 MB, written to its own partition:
+The demo, for a board without signage pictures, is a file from `--save`, up to 3 MB, written to its own partition:
 
 ```powershell
 python tools/send_video.py - film.mp4 --size 400x240 --fps 24 --save demo.clip

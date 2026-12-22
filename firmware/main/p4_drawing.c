@@ -73,9 +73,9 @@
  * After a gap in the numbers the next keyframe is awaited. When a part is missing, the answer comes at
  * once, with the same <bytes> as the last one: the sender goes back there. A touch, {"stream":0}, a part without
  * bytes or 2 s without any end it; the sender starts again with another number.
- * After IDLE_US without a new scene or a touch, the demo of p4_video.c plays, or without one the
- * pictures of p4_signage.c, until either comes. The demo also plays at the start and after a clip
- * or a stream that ended without a touch. */
+ * After IDLE_US without a new scene or a touch, the pictures of p4_signage.c play, or without them the
+ * demo of p4_video.c, until either comes. A clip or a stream covers the pictures, which go on when it
+ * ends. Without a scene to go back to, they also begin when a clip or a stream ends without a touch. */
 enum {
     PACKET_SIZE = IR_MAX_BUFFER_BYTES + sizeof(ir_packet_header_t),
     PACKET_COMMAND = 0x40, /* beside ir_packet_type_t; the same number is in StackChan's drawing.h */
@@ -573,7 +573,7 @@ static void receive(void *context)
     (void)context;
     uint8_t chunk[256];
     uint32_t next = 0, shown = 0, told = 0;
-    bool demo_next = true; /* without waiting for IDLE_US */
+    bool idle_next = false; /* without waiting for IDLE_US */
     open_wire();
     for (;;) {
         if (!atomic_load(&opened)) {
@@ -619,27 +619,30 @@ static void receive(void *context)
             }
             const int64_t now = esp_timer_get_time();
             const bool woken = atomic_exchange(&wake, false), busy_video = p4_video_busy();
-            if (woken || busy_video) {
+            if (woken) {
                 active_at = now;
-                demo_next = !woken;
-                if (woken) {
-                    p4_video_demo(false);
-                }
+                idle_next = false;
+                p4_video_demo(false);
                 if (atomic_exchange(&playing, false)) {
                     atomic_store(&dirty, true);
                 }
-            } else if (!atomic_load(&playing) && (demo_next || now - active_at >= IDLE_US)) {
-                if (!p4_video_demo(true) && !demo_next) {
-                    atomic_store(&playing, p4_signage_start());
+            } else if (busy_video) { /* covers the pictures, if they play */
+                active_at = now;
+                idle_next = !shown;
+            } else if (!atomic_load(&playing) && (idle_next || now - active_at >= IDLE_US)) {
+                const bool pictures = p4_signage_start();
+                atomic_store(&playing, pictures);
+                if (!pictures) {
+                    p4_video_demo(true);
                 }
-                demo_next = false;
+                idle_next = false;
                 active_at = now; /* without pictures, try again later */
             }
             if ((atomic_load(&hit_node) && !before(atomic_load(&hit_until))) ||
                 (atomic_load(&turn_on) && !before(atomic_load(&turn_until)))) {
                 atomic_store(&dirty, true); /* the light or the page turn is over: draw what is under it */
             }
-            if (atomic_load(&dirty) || atomic_load(&playing)) {
+            if (atomic_load(&dirty) || (atomic_load(&playing) && !p4_video_showing())) {
                 request_update();
             }
             if (atomic_load(&shot_wanted)) {

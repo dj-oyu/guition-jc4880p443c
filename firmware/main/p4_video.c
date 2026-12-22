@@ -18,7 +18,7 @@
 #include "p4_video_rgb.h"
 
 /* A clip is kept whole in PSRAM, like a song, so it can be repeated without sending it again. The demo
- * is a clip in the flash, shown while nothing else is going on. A live stream goes through the same
+ * is a clip in the flash, shown while idle if there are no signage pictures. A live stream goes through the same
  * memory as a ring, each picture is shown when it comes, and the stream goes on from its newest
  * keyframe when the P4 is behind.
  * A task decodes it (the P4 has no hardware for that) and keeps a copy of the last picture. The
