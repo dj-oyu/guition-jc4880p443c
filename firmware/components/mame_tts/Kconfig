@@ -1,0 +1,10 @@
+menu "mame-tts"
+
+    config MAME_TTS_SIMD
+        bool "Use the vector instructions of the ESP32-S3 and ESP32-P4"
+        default y
+        help
+            Several times faster, with exactly the same samples. Turn it off only to
+            compare, or to look for a problem.
+
+endmenu

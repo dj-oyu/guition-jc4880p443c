@@ -1,0 +1,40 @@
+// Word lists of src/english.js in mame-tts (Copyright 2026 shunmoridev, Apache-2.0), unchanged.
+const char kWeak[] =
+    "a AX0|an AX0 N|the DH AX0|and AE0 N D|of AX0 V|to T UH0|in IH0 N|for F ER0|at AE0 T|as AE0 Z|is IH0 Z|"
+    "was W AX0 Z|are AA0 R|were W ER0|be B IY0|been B IH0 N|that DH AE0 T|it IH0 T|he HH IY0|she SH IY0|we W IY0|"
+    "you Y UW0|i AY0|they DH EY0|his HH IH0 Z|her HH ER0|him HH IH0 M|them DH AX0 M|my M AY0|your Y AO0 R|"
+    "our AW0 ER0|their DH EH0 R|its IH0 T S|from F R AX0 M|with W IH0 DH|on AA0 N|by B AY0|or AO0 R|but B AX0 T|"
+    "had HH AE0 D|has HH AE0 Z|have HH AE0 V|can K AE0 N|could K UH0 D|would W UH0 D|should SH UH0 D|will W IH0 L|"
+    "do D UW0|does D AX0 Z|if IH0 F|than DH AE0 N|me M IY0|us AX0 S|";
+const char kNames[] =
+    "EY1|B IY1|S IY1|D IY1|IY1|EH1 F|JH IY1|EY1 CH|AY1|JH EY1|K EY1|EH1 L|EH1 M|EH1 N|OW1|P IY1|K Y UW1|AA1 R|EH1 S|"
+    "T IY1|Y UW1|V IY1|D AH1 B AX0 L Y UW0|EH1 K S|W AY1|Z IY1|";
+const char kKana[] =
+    "the ザ|of オブ|he ヒー|is イズ|was ワズ|it イット|she シー|his ヒズ|are アー|said セッド|at アット|we ウィー|me ミー|all オール|as アズ|no ノー|"
+    "so ソー|has ハズ|if イフ|go ゴー|may メイ|two トゥー|too トゥー|who フー|why ホワイ|say セイ|us アス|such サッチ|off オフ|thought ソート|"
+    "away アウェイ|asked アスクト|quite クワイト|things シングズ|took トゥック|own オウン|voice ボイス|those ゾーズ|also オールソー|yet イェット|"
+    "began ビギャン|stood ストゥッド|often オフン|few フュー|says セズ|suddenly サドンリー|sudden サドン|answered アンサード|brought ブロート|"
+    "certain サーテン|passed パスト|though ゾー|although オールゾー|already オールレディ|during デュアリング|themselves ゼムセルブズ|happen ハプン|"
+    "happened ハプンド|walked ウォークト|having ハビング|tried トライド|tea ティー|laughed ラフト|laughing ラフィング|looks ルックス|aunt アント|"
+    "nor ノア|carried キャリード|stopped ストップト|either イーザー|neither ニーザー|appeared アピアード|appears アピアーズ|least リースト|shook シュック|"
+    "slowly スローリー|nearly ニアリー|die ダイ|followed フォロード|itself イットセルフ|simply シンプリー|watched ウォッチト|takes テイクス|"
+    "receive レシーブ|received レシーブド|consider コンシダー|considered コンシダード|whatever ホワットエバー|placed プレイスト|places プレイシズ|"
+    "absolutely アブソリュートリー|anyone エニワン|someone サムワン|everyone エブリワン|scarecrow スケアクロウ|therefore ゼアフォー|thousand サウザンド|"
+    "finished フィニッシュト|immediately イミディエイトリー|leaves リーブズ|explain エクスプレイン|explained エクスプレインド|necessary ネセサリー|"
+    "allow アラウ|allowed アラウド|besides ビサイズ|entirely エンタイアリー|houses ハウジズ|exactly イグザクトリー|example エグザンプル|oak オーク|"
+    "piece ピース|careful ケアフル|carefully ケアフリー|buy バイ|wants ウォンツ|influence インフルエンス|lie ライ|purpose パーパス|whom フーム|"
+    "whose フーズ|decided ディサイデッド|nervous ナーバス|religious リリジャス|surely シュアリー|quietly クワイエトリー|offer オファー|offered オファード|"
+    "doors ドアーズ|shoulder ショルダー|shoulders ショルダーズ|bag バッグ|terrible テリブル|caused コーズド|hung ハング|teeth ティース|thoughts ソーツ|"
+    "ear イヤー|ears イヤーズ|parents ペアレンツ|pulled プルド|noticed ノーティスト|showed ショウド|taught トート|seeing シーイング|various バリアス|"
+    "coffee コーヒー|condition コンディション|visit ビジット|especially エスペシャリー|favourite フェイバリット|particular パティキュラー|"
+    "particularly パティキュラリー|property プロパティ|situation シチュエーション|wearing ウェアリング|fault フォルト|occasion オケージョン|"
+    "opposite オポジット|threw スルー|twice トゥワイス|dollars ダラーズ|somewhat サムワット|species スピーシーズ|german ジャーマン|germany ジャーマニー|"
+    "highest ハイエスト|square スクエア|patient ペイシェント|chosen チョーズン|oil オイル|advantage アドバンテージ|drawing ドローイング|"
+    "extremely エクストリームリー|unless アンレス|europe ヨーロッパ|failure フェイリャー|hide ハイド|picked ピックト|healthy ヘルシー|leaving リービング|"
+    "huge ヒュージ|familiar ファミリア|obviously オブビアスリー|occasionally オケージョナリー|powerful パワフル|uses ユージズ|author オーサー|"
+    "authority オーソリティ|bedroom ベッドルーム|based ベースト|completely コンプリートリー|create クリエイト|created クリエイテッド|"
+    "disappeared ディスアピアード|exercise エクササイズ|helped ヘルプト|lying ライイング|provide プロバイド|provided プロバイデッド|"
+    "comfortable コンフォタブル|uncomfortable アンカンファタブル|lawyer ロイヤー|pushed プッシュト|algorithms アルゴリズムズ|intellectual インテレクチュアル|"
+    "prove プルーブ|sold ソールド|awake アウェイク|enjoyed エンジョイド|considerable コンシダラブル|describe ディスクライブ|described ディスクライブド|"
+    "description ディスクリプション|figures フィギュアズ|pie パイ|imagination イマジネーション|wooden ウッドン|app アプリ|logout ログアウト|won ワン|"
+    "forgive フォーギブ|oh オー|ah アー|mr ミスター|mrs ミセス|dr ドクター|don't ドント|can't キャント|won't ウォント|ain't エイント|ma'am マム|";

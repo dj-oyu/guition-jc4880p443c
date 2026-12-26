@@ -17,15 +17,18 @@
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "p4_speech.h"
 
 /* A song arrives faster than it plays and is kept whole in PSRAM, so a busy link or a heavy
  * scene does not interrupt it. A task decodes it, and the ES8311 codec drives the amplifier
- * and the speaker on CN1. Codec, amplifier, and I2S are on only while a song plays. */
+ * and the speaker on CN1. Codec, amplifier, and I2S are on only while a song plays
+ * or p4_speech.c has something to say, which is added to the song. */
 enum {
     SONG_SIZE = 4 * 1024 * 1024, /* over 5 minutes at 100 kbit/s; the rest of a longer song is dropped */
     SONG_AHEAD = 16 * 1024,      /* over a second: play from here on */
     RATE = 48000,                /* mono */
     OPUS_MAX = 1275,             /* bytes in a packet of one frame */
+    SPEECH_SAMPLES = RATE / 50,  /* at once, without a song */
     PCM_SAMPLES = RATE * 60 / 1000, /* what the decoder may write at once */
     DMA_FRAMES = RATE / 50, DMA_BLOCKS = 5, /* 100 ms */
     STACK = 24 * 1024,           /* the library asks for 20 KB */
@@ -177,6 +180,21 @@ static esp_err_t power_on(void)
     return err;
 }
 
+/* Turns the sound on, or brings its volume up to date. set: the volume that the codec has. */
+static esp_err_t follow_volume(unsigned *set)
+{
+    const unsigned now = loudness();
+    if (!powered) {
+        *set = now;
+        return power_on();
+    }
+    if (*set != now) {
+        *set = now;
+        write_volume(now);
+    }
+    return ESP_OK;
+}
+
 /* Copies the next packet of the song. Returns its size, or 0 when there is none now. */
 static size_t next_packet(uint8_t *packet, uint32_t *id, state_t *state)
 {
@@ -228,6 +246,7 @@ static void play(void *context)
     uint32_t current = 0;
     unsigned set = 0, packets = 0, run = 0, waits = 0;
     int64_t spent = 0;
+    bool spoke = false;
     for (;;) {
         uint32_t id;
         state_t state;
@@ -247,18 +266,31 @@ static void play(void *context)
         }
         if (!size) {
             atomic_store(&flowing, false);
+            if (pcm && p4_speech_ready()) {
+                if (follow_volume(&set) != ESP_OK) {
+                    p4_speech_stop();
+                    continue;
+                }
+                size_t written;
+                memset(pcm, 0, SPEECH_SAMPLES * sizeof(*pcm));
+                p4_speech_mix(pcm, SPEECH_SAMPLES);
+                i2s_channel_write(output, pcm, SPEECH_SAMPLES * sizeof(*pcm), &written, 1000);
+                spoke = true;
+                continue;
+            }
             if (state == WAITING && id && run) {
                 ++waits; /* ran dry in the middle */
             }
             run = 0;
-            if (powered && (state == OVER || !id)) {
-                if (id) {
+            if (powered && (state == OVER || !id) && !p4_speech_busy()) {
+                if (id || spoke) {
                     vTaskDelay(pdMS_TO_TICKS(DMA_BLOCKS * 1000 * DMA_FRAMES / RATE)); /* the end is still in the buffers */
                 }
                 power_off();
+                spoke = false;
             }
             atomic_store(&resting, true);
-            if (!ulTaskNotifyTake(pdTRUE, powered ? pdMS_TO_TICKS(GIVE_UP_MS) : portMAX_DELAY)) {
+            if (!ulTaskNotifyTake(pdTRUE, powered ? pdMS_TO_TICKS(GIVE_UP_MS) : portMAX_DELAY) && id) {
                 ESP_LOGW(tag, "The rest of the song does not come");
                 end_song(id);
             }
@@ -271,15 +303,9 @@ static void play(void *context)
             end_song(id);
             continue;
         }
-        if (!powered) {
-            set = loudness();
-            if (power_on() != ESP_OK) {
-                end_song(id);
-                continue;
-            }
-        } else if (set != loudness()) {
-            set = loudness();
-            write_volume(set);
+        if (follow_volume(&set) != ESP_OK) {
+            end_song(id);
+            continue;
         }
         esp_audio_dec_in_raw_t in = { .buffer = packet, .len = size };
         esp_audio_dec_out_frame_t out = { .buffer = (uint8_t *)pcm, .len = PCM_SAMPLES * sizeof(*pcm) };
@@ -293,6 +319,7 @@ static void play(void *context)
             continue;
         }
         size_t written;
+        p4_speech_mix(pcm, out.decoded_size / sizeof(*pcm));
         i2s_channel_write(output, pcm, out.decoded_size, &written, 1000);
         if (++run == 2 * DMA_BLOCKS) {
             atomic_store(&flowing, true);
@@ -352,8 +379,16 @@ void p4_music_take(const uint8_t *payload, size_t size)
     xTaskNotifyGive(player);
 }
 
+void p4_music_wake(void)
+{
+    if (prepare()) {
+        xTaskNotifyGive(player);
+    }
+}
+
 void p4_music_stop(void)
 {
+    p4_speech_stop();
     if (!player) {
         return;
     }

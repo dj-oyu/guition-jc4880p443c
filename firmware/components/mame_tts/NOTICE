@@ -1,0 +1,123 @@
+mame-tts-esp32
+Copyright 2026 Kyosuke Inoue
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This is an unofficial port of mame-tts to C++ for the ESP32-S3 and ESP32-P4. It is
+not made, endorsed or supported by the authors of mame-tts, chibi-tts or any other
+project named below.
+
+----------------------------------------------------------------------
+mame-tts
+https://github.com/shunmoridev/mame-tts
+Copyright 2026 shunmoridev
+Apache License 2.0
+
+Ported from commit df103c0fbfa4c4c5faf68404fb35f94f49831b5c.
+
+- models/*.bin are exact copies of the files of the same names in mame-tts.
+  src/models/*.inc hold the same bytes as C arrays.
+- src/internal/ and reference/ are rewritten in C++ from src/*.js of mame-tts, with
+  these changes: activations are rounded to 16 bit integers, matrix products use the
+  vector instructions of the chips, text and sound are processed in small pieces to
+  need little RAM, and the volume is not normalized over a whole utterance.
+- src/internal/english_words.inc holds the word lists of src/english.js.
+- tests/fixtures/ are results computed by mame-tts.
+- docs/DATA.upstream.md is an unchanged copy of docs/DATA.md of mame-tts.
+
+The rest of this file repeats, in translation, the notices of mame-tts that concern
+the parts used here. "mame-tts" below means the original project.
+
+----------------------------------------------------------------------
+chibi-tts
+https://github.com/simulacra-inc/chibi-tts
+Copyright 2026 Sakasegawa
+Apache License 2.0 (LICENSES/chibi-tts.txt)
+
+mame-tts rewrote the input format of phonemes and pitch, the devoicing rules and the
+signal processing of chibi-tts from Python to JavaScript; this project rewrote those
+in C++. models/chibi-tts-looped-cnn.bin was trained from scratch, with another
+architecture, on phoneme durations and voice parameters produced by chibi-tts-small
+0.1.0, to which English phonemes and voices had been added. It contains no weights
+of chibi-tts. The voice names yamato and mio come from chibi-tts.
+
+chibi-tts-looped-cnn is an unofficial derivative model, neither made nor approved by
+the authors of chibi-tts.
+
+According to its README, chibi-tts was trained on synthetic speech from Irodori-TTS
+v4.1-Small and Semantic-DACVAE-Japanese-32dim (Aratako, MIT).
+
+----------------------------------------------------------------------
+tiny-voca
+https://github.com/n4ze3m/tiny-voca
+Author: Muhammed Nazeem (n4ze3m)
+Apache License 2.0 (same text as LICENSE)
+
+The English TTS that chibi-tts started from. The source-filter synthesis and the
+layout of the voice parameters came from tiny-voca through chibi-tts and mame-tts.
+No weights or data of tiny-voca are used.
+
+----------------------------------------------------------------------
+Haqumei
+https://github.com/o24s/haqumei
+Apache License 2.0 (its dictionaries naist-jdic, UniDic and Open JTalk: BSD-3-Clause)
+
+Labelled the readings and accents that models/mame-yomi.bin was trained on. No code
+or dictionary of Haqumei is included.
+
+----------------------------------------------------------------------
+IPA dictionary (mecab-ipadic)
+https://github.com/taku910/mecab/tree/master/mecab-ipadic
+Copyright 2000, 2001, 2002, 2003 Nara Institute of Science and Technology.
+All Rights Reserved. (LICENSES/ipadic.txt)
+
+Supplied part of the candidate readings of characters in models/mame-yomi.bin.
+
+----------------------------------------------------------------------
+Kokoro-82M
+https://huggingface.co/hexgrad/Kokoro-82M
+Author: hexgrad
+Apache License 2.0
+
+Synthetic English speech from Kokoro was the example for the English of the voices.
+The voice names heart and michael come from its af_heart and am_michael. No code or
+weights of Kokoro are included.
+
+----------------------------------------------------------------------
+CMUdict
+https://github.com/cmusphinx/cmudict
+Copyright (C) 1993-2015 Carnegie Mellon University (LICENSES/cmudict.txt)
+
+models/english.bin holds a model trained on the pronunciations of CMUdict, and the
+pronunciations of words that the model gets wrong.
+
+----------------------------------------------------------------------
+chibi-yomi
+https://huggingface.co/simulacra-inc/chibi-yomi
+Distributed by simulacra-inc
+Apache License 2.0 (same text as LICENSE. mame-tts found no copyright notice on the
+distribution page on 2026-12-26)
+
+The katakana readings in models/english.bin were learned from words.tsv of
+chibi-yomi, with exceptions for the words the model gets wrong. No code or weights of
+chibi-yomi are included.
+
+----------------------------------------------------------------------
+Unicode Character Database
+https://www.unicode.org/ucd/
+Copyright (c) Unicode, Inc. (LICENSES/unicode.txt)
+
+src/internal/unicode_data.inc is generated from character properties and
+normalization data of Unicode.
+
+----------------------------------------------------------------------
+Espressif es8311 driver
+https://github.com/espressif/esp-bsp
+Copyright Espressif Systems (Shanghai) CO LTD
+Apache License 2.0
+
+The codec settings in src/MameTTS_Boards.h and examples/esp_idf/common/board_audio/
+follow the register values of this driver. Its code is not included.
+
+----------------------------------------------------------------------
+Where the training texts came from is described in docs/DATA.md.

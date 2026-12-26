@@ -60,6 +60,19 @@ port, for tests:
 python tools/send_music.py COM5 song.ogg --volume 40
 ```
 
+## Speech
+
+The P4 speaks Japanese and English text by itself, with [mame-tts-esp32](https://github.com/kyoro/mame-tts-esp32).
+StackChan sends only the text (up to 2000 bytes), the voice (two male, two female), the pitch and the speed.
+Up to 8 texts wait for the one being computed. A song goes on quietly under the speech, and both have the same volume.
+Sound starts about 0.1 s after a text arrives. A second of it takes 0.31 s of computing on one core, or up to 0.4 s while the
+signage is drawn, which then loses about a tenth of its pictures per second. Its working memory is in PSRAM.
+Readings can be wrong, above all of names.
+
+```powershell
+python tools/send_speech.py COM5 "こんにちは。" --voice mio --volume 40
+```
+
 ## Video
 
 The P4 plays a silent H.264 clip in the middle of the screen, enlarged by a whole number. The clip
@@ -129,11 +142,13 @@ vector code against the C code.
 | `firmware/main/p4_drawing.c` | Packets from StackChan, touches, page turns, screenshots |
 | `firmware/main/p4_svg_draw.c` | Rendering the changed areas with both cores |
 | `firmware/main/p4_music.c` | Songs from StackChan: buffer, Opus decoder, codec, amplifier |
+| `firmware/main/p4_speech.c` | Text from StackChan to sound |
 | `firmware/main/p4_video.c`, `p4_video_rgb.c` | Clips, live video, demo: buffer, H.264 decoder, colors |
 | `firmware/main/p4_signage.c` | Pictures shown while StackChan is quiet |
 | `firmware/main/p4_ui.c`, `p4_settings.c`, `p4_standby.c` | Touch loop, settings, sleep |
 | `firmware/main/p4_panel.c`, `p4_touch.c`, `p4_touch_lp*.c` | ST7701 panel, GT911 touch, touch in deep sleep |
 | `firmware/components/svg_renderer` | Renderer from [esp32-dual-svg-renderer](https://github.com/dj-oyu/esp32-dual-svg-renderer) |
+| `firmware/components/mame_tts` | Text to speech from mame-tts-esp32, see its [`UPSTREAM.md`](firmware/components/mame_tts/UPSTREAM.md) |
 | `firmware/components/mu_render` | Text and shapes for Settings and buttons |
 | [`signage/`](signage/README.md) | The signage pictures and the tools that draw and pack them |
 
@@ -144,5 +159,6 @@ Third-party material retains its original license. This includes the
 [MIT-licensed mu renderer](firmware/components/mu_render/LICENSE), the
 [MIT-licensed SVG renderer](firmware/components/svg_renderer/LICENSE), and the
 [bundled font under the SIL Open Font License 1.1](firmware/components/mu_render/assets/OFL.txt).
-The panel's register sequence comes from GUITION's CC0-1.0 sample. The downloaded `esp_audio_codec`
+The [speech library and its voices](firmware/components/mame_tts/UPSTREAM.md) are under the Apache License 2.0; pass its
+`LICENSE`, `NOTICE` and `LICENSES/` on with a firmware image. The panel's register sequence comes from GUITION's CC0-1.0 sample. The downloaded `esp_audio_codec`
 is a binary library under Espressif's own license, for Espressif chips only.
