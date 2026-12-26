@@ -41,6 +41,7 @@ enum {
     CODEC_VOLUME = 0x32,         /* in steps of 0.5 dB */
     CODEC_VOLUME_0DB = 0xbf,
     I2C_TIMEOUT_MS = 50,
+    TRIES = 3,                   /* to turn the sound on: now and then the codec does not answer */
 };
 
 typedef enum { WAITING, PLAYING, OVER } state_t;
@@ -186,7 +187,12 @@ static esp_err_t follow_volume(unsigned *set)
     const unsigned now = loudness();
     if (!powered) {
         *set = now;
-        return power_on();
+        esp_err_t err = power_on();
+        for (int i = 1; err != ESP_OK && i < TRIES; ++i) {
+            vTaskDelay(pdMS_TO_TICKS(I2C_TIMEOUT_MS));
+            err = power_on();
+        }
+        return err;
     }
     if (*set != now) {
         *set = now;

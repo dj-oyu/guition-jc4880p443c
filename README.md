@@ -67,6 +67,8 @@ StackChan sends only the text (up to 2000 bytes), the voice (two male, two femal
 Up to 8 texts wait for the one being computed. A song goes on quietly under the speech, and both have the same volume.
 Sound starts about 0.1 s after a text arrives. A second of it takes 0.31 s of computing on one core, or up to 0.4 s while the
 signage is drawn, which then loses about a tenth of its pictures per second. Its working memory is in PSRAM.
+Once half a second of sound is ready, pictures are drawn first, so that a page turned as a sentence begins does not wait
+for all of it.
 Readings can be wrong, above all of names.
 
 ```powershell
