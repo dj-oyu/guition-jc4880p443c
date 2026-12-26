@@ -7,3 +7,7 @@ target_compile_definitions(${COMPONENT_LIB} PUBLIC SVG_ANIM_MAX_NODES=64u SVG_AN
     SVG_RENDER_GRAD_LUTS=16u
     # Room for a mask or a see-through group of one piece of the screen (p4_svg_draw.c), so that it is drawn in one go.
     SVG_RENDER_POOL_BYTES=196608u)
+# tools/idf.ps1 -Emulator: blur and group opacity in C, for an emulator that lacks two of their instructions.
+if(SIGNAGE_EMULATOR)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SVG_FX_PLAIN)
+endif()

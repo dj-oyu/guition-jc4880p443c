@@ -31,6 +31,13 @@ extern "C" {
  */
 void svg_pie_fill_u16(uint16_t *dst, size_t count, uint16_t val);
 
+/* Luminance of RGB565 pixels, (54 R + 183 G + 19 B + 128) >> 8 with R, G, B widened to 8 bits: 8 pixels at a time on the ESP32-P4,
+ * when src is on a 16 byte boundary and dst on an 8 byte one. Returns how many pixels it did; the caller does the rest. */
+size_t svg_pie_lum(uint8_t *dst, const uint16_t *src, size_t count);
+
+/* Copies pixels that do not overlap; 16 bytes at a time on the ESP32-P4. */
+void svg_pie_copy_u16(uint16_t *dst, const uint16_t *src, size_t count);
+
 /**
  * Constant-color RGB565 alpha-blend over a contiguous span (bit-exact with scalar).
  * src_rgba: 0xRRGGBBAA.

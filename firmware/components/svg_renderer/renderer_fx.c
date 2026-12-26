@@ -2,6 +2,10 @@
 #include <math.h>
 #include <string.h>
 
+#if defined(SVG_FX_PLAIN) /* tools/idf.ps1 -Emulator: esp-emu 1.6.0 has no esp.srcmb.u8.qacc and esp.srcmb.u16.qacc */
+#undef SVG_PIE_P4
+#endif
+
 static inline uint16_t fx_swap(uint16_t v, bool swap) {
     return swap ? (uint16_t)((v >> 8) | (v << 8)) : v;
 }
@@ -296,7 +300,7 @@ void svg_fx_lerp(uint16_t *dst, const uint16_t *back, size_t n, uint32_t opacity
     if (!swap && n >= head + 8u && ((uintptr_t)(dst + head) & 15u) == 0u && ((uintptr_t)(back + head) & 15u) == 0u) {
         const uint32_t a = opacity_u8 + (opacity_u8 >> 7), b = 256u - a;
         if (a == 0u || b == 0u) {
-            if (a == 0u) memcpy(dst, back, n * sizeof(*dst));
+            if (a == 0u) svg_pie_copy_u16(dst, back, n);
             return;
         }
         const uint16_t k[11] = { 0xF800u, (uint16_t)a, (uint16_t)b, 0x07E0u, (uint16_t)(a * 8u), (uint16_t)(b * 8u), 32u,

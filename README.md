@@ -133,7 +133,12 @@ python -m esptool --chip esp32p4 -p PORT erase_region 0xd20000 0x200000
 
 `./tools/idf.ps1 -SignageBench build` makes an image in `firmware/build-signage-bench`
 that plays each signage page for a few seconds, logs its speed, and checks the
-vector code against the C code.
+vector code against the C code. Its log also has the free internal RAM (`MEM`), the
+stack and processor share of each task (`TASK`), and where each core was 4000 times
+a second (`PROF`); `python tools/profile.py LOG ELF` turns the last into a list of
+functions for each page. `./tools/idf.ps1 -Emulator build` makes the same image for
+Espressif's esp-emu in `firmware/build-emulator`, with the blur in C because esp-emu
+1.6.0 lacks two of its instructions; the checksums of its pages match the board's.
 
 ## Source
 
@@ -145,6 +150,7 @@ vector code against the C code.
 | `firmware/main/p4_speech.c` | Text from StackChan to sound |
 | `firmware/main/p4_video.c`, `p4_video_rgb.c` | Clips, live video, demo: buffer, H.264 decoder, colors |
 | `firmware/main/p4_signage.c` | Pictures shown while StackChan is quiet |
+| `firmware/main/p4_report.c`, `p4_profile.c` | Free memory in the log; tasks and a sampling profiler in the bench image |
 | `firmware/main/p4_ui.c`, `p4_settings.c`, `p4_standby.c` | Touch loop, settings, sleep |
 | `firmware/main/p4_panel.c`, `p4_touch.c`, `p4_touch_lp*.c` | ST7701 panel, GT911 touch, touch in deep sleep |
 | `firmware/components/svg_renderer` | Renderer from [esp32-dual-svg-renderer](https://github.com/dj-oyu/esp32-dual-svg-renderer) |

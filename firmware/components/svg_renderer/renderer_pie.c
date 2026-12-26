@@ -795,6 +795,66 @@ __asm__(
     "1:  esp.vst.128.ip q0, a0, 16\n"
     "    ret\n"
     ".align 4\n"
+    /* a0 dst, a1 src, a2 blocks。どちらも 16 バイト境界。読んだ値は 2 命令あとから使えるので 2 つずつ進める */
+    "svg_p4_copy:\n"
+    "    srli a3, a2, 1\n"
+    "    andi a2, a2, 1\n"
+    "    beqz a3, 2f\n"
+    "    esp.lp.setup 0, a3, 1f\n"
+    "    esp.vld.128.ip q0, a1, 16\n"
+    "    esp.vld.128.ip q1, a1, 16\n"
+    "    esp.vst.128.ip q0, a0, 16\n"
+    "1:  esp.vst.128.ip q1, a0, 16\n"
+    "2:  beqz a2, 3f\n"
+    "    esp.vld.128.ip q0, a1, 0\n"
+    "    esp.vst.128.ip q0, a0, 0\n"
+    "3:  ret\n"
+    ".align 4\n"
+    /* a0 dst (16 バイト境界), a1 src (境界からずれている), a2 blocks。
+     * 境界ごとに読んだ 2 つをつないで、ずれの分だけ右へ寄せる。最後に読むのは src の最後のバイトがある 16 バイトまで */
+    "svg_p4_copy_far:\n"
+    "    esp.ld.128.usar.ip q0, a1, 16\n"
+    "    esp.lp.setup 0, a2, 1f\n"
+    "    esp.ld.128.usar.ip q1, a1, 16\n"
+    "    esp.src.q.qup q2, q0, q1\n"
+    "1:  esp.vst.128.ip q2, a0, 16\n"
+    "    ret\n"
+    ".align 4\n"
+    /* a0 dst (8 バイト境界), a1 src (16 バイト境界), a2 blocks, a3 k_lum。明るさ (54 R + 183 G + 19 B + 128) >> 8。
+     * R, G, B は 5, 6, 5 bit を 8 bit に延ばした値で、色を抜き出した値に掛けて 13 bit 右へ寄せると得られる
+     * (r5 << 11) * 33 >> 13 = (r5 << 3) | (r5 >> 2)。重みを掛けるときは SAR を 0 に戻す。和は 16 bit に収まり、上の 8 bit が答え */
+    "svg_p4_lum:\n"
+    "    esp.vld.128.ip q7, a3, 16\n"                 /* F800 */
+    "    esp.vld.128.ip q6, a3, 16\n"                 /* 07E0 */
+    "    esp.vld.128.ip q5, a3, 16\n"                 /* 001F */
+    "    li a4, 13\n"
+    "    li a5, 0\n"
+    "    esp.movx.w.sar a4\n"
+    "    esp.lp.setup 0, a2, 1f\n"
+    "    esp.vld.128.ip q0, a1, 16\n"
+    "    esp.vld.128.ip q3, a3, 16\n"                 /* 33 */
+    "    esp.andq q1, q0, q7\n"
+    "    esp.andq q2, q0, q6\n"
+    "    esp.vmul.u16.ld.incp q4, a3, q1, q1, q3\n"   /* q1 = R, q4 = 1040 */
+    "    esp.andq q0, q0, q5\n"
+    "    esp.vmul.u16.ld.incp q3, a3, q2, q2, q4\n"   /* q2 = G, q3 = 33792 */
+    "    esp.vadd.u16 q0, q0, q0\n"
+    "    esp.vmul.u16.ld.incp q4, a3, q0, q0, q3\n"   /* q0 = B, q4 = 54 */
+    "    esp.movx.w.sar a5\n"
+    "    esp.vmul.u16.ld.incp q3, a3, q1, q1, q4\n"   /* q3 = 183 */
+    "    nop\n"
+    "    esp.vmul.u16.ld.incp q4, a3, q2, q2, q3\n"   /* q4 = 19 */
+    "    nop\n"
+    "    esp.vmul.u16.ld.incp q3, a3, q0, q0, q4\n"   /* q3 = 128 */
+    "    esp.vadd.u16 q1, q1, q2\n"
+    "    esp.movx.w.sar a4\n"
+    "    esp.vadd.u16 q0, q0, q3\n"
+    "    esp.vadd.u16 q1, q1, q0\n"
+    "    addi a3, a3, -112\n"
+    "    esp.vunzip.8 q1, q2\n"                       /* q2 の下半分 = 8 画素の上の 8 bit */
+    "1:  esp.vst.l.64.ip q2, a0, 8\n"
+    "    ret\n"
+    ".align 4\n"
     /* a0 dst, a1 blocks, a2 濃さ (8 バイト境界), a3 k_cover_consts, a4 色 3 つ (それぞれ << 8)。
      * SAR は 8。積 >> 8 はどれも 16 bit に収まり、C の式と同じ値になる (PC ですべての入力を比べてある) */
     "svg_p4_blend_cover:\n"
@@ -972,6 +1032,14 @@ extern void svg_p4_mix_line(uint16_t *dst, size_t blocks, const uint16_t *const 
 extern void svg_p4_mix_line_opaque(uint16_t *dst, size_t blocks, const uint16_t *const *ends, const void *row);
 extern void svg_p4_mix_flat(uint16_t *dst, size_t blocks, const void *f);
 extern void svg_p4_fill(uint16_t *dst, size_t blocks, const uint16_t *color);
+extern void svg_p4_copy(uint16_t *dst, const uint16_t *src, size_t blocks);
+extern void svg_p4_lum(uint8_t *dst, const uint16_t *src, size_t blocks, const void *k);
+#define LUM_ROW(v) { v, v, v, v, v, v, v, v }
+static const uint16_t SVG_PIE_ALIGN16 k_lum[10][8] = {
+    LUM_ROW(0xF800u), LUM_ROW(0x07E0u), LUM_ROW(0x001Fu), LUM_ROW(33u), LUM_ROW(1040u), LUM_ROW(33792u),
+    LUM_ROW(54u), LUM_ROW(183u), LUM_ROW(19u), LUM_ROW(128u),
+};
+extern void svg_p4_copy_far(uint16_t *dst, const uint16_t *src, size_t blocks);
 extern void svg_p4_blend_cover(uint16_t *dst, size_t blocks, const uint8_t *alpha, const uint16_t *consts, const uint16_t *color);
 extern void svg_p4_blend_cover_scaled(uint16_t *dst, size_t blocks, const uint8_t *alpha, const uint16_t *consts, const uint16_t *color);
 #endif
@@ -1005,6 +1073,31 @@ void svg_pie_mix_flat(uint16_t *row, int32_t x0, int32_t x1, const svg_mix_flat_
         const int32_t i = x0 & 7;
         row[x0] = mix_565(row[x0], f->v[0][i], f->v[3][i], f->v[4][i], f->v[7][i]);
     }
+}
+
+size_t svg_pie_lum(uint8_t *dst, const uint16_t *src, size_t count) {
+#if defined(SVG_PIE_P4)
+    if (count >= 8u && ((uintptr_t)src & 15u) == 0u && ((uintptr_t)dst & 7u) == 0u) {
+        svg_p4_lum(dst, src, count >> 3, k_lum);
+        return count & ~(size_t)7u;
+    }
+#else
+    (void)dst; (void)src; (void)count;
+#endif
+    return 0u;
+}
+
+void svg_pie_copy_u16(uint16_t *dst, const uint16_t *src, size_t count) {
+#if defined(SVG_PIE_P4)
+    if (count >= 24u && ((uintptr_t)dst & 1u) == 0u) {
+        for (; ((uintptr_t)dst & 15u) != 0u; --count) *dst++ = *src++;
+        (((uintptr_t)src & 15u) == 0u ? svg_p4_copy : svg_p4_copy_far)(dst, src, count >> 3);
+        dst += count & ~(size_t)7u;
+        src += count & ~(size_t)7u;
+        count &= 7u;
+    }
+#endif
+    memcpy(dst, src, count * sizeof(*dst));
 }
 
 void svg_pie_fill_u16(uint16_t *dst, size_t count, uint16_t val) {

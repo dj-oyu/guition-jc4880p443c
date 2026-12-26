@@ -1027,24 +1027,36 @@ static void fill_grad_run(
             return;
         }
     }
+    /* 行の中で変わらない値は先に取り出す (塗る関数を呼ぶたびに読み直さないように)。式と順序は grad_block_t0 と同じ:
+     * x + 0.5 は 8 ずつ足しても誤差が出ない。
+     * 同心円の平方根 (ESP32-P4 で 19 サイクル) を表の比較に替える案は、実機で遅くなったのでやめた */
+    const bool radial = sg->is_radial, tiny = sg->tiny;
+    const float gx0 = sg->x0, au = radial ? sg->im00 : sg->dx_norm, cu = py * (radial ? sg->im01 : sg->dy_norm);
+    const float av = sg->im10, cv = py * sg->im11;
+    const svg_render_grad_lut_t *const stops = sg->stops;
+    const svg_mix_t *const mix = sg->mix;
+    float xf = (float)first + 0.5f;
     float t1 = grad_block_t0(sg, first, py);
     int32_t raw1 = grad_index(t1), i1 = grad_index_clamp(raw1);
     for (int32_t bx = first; bx <= x1; bx += 8) {
         const float t0 = t1;
         const int32_t i0 = i1, raw0 = raw1;
-        t1 = grad_block_t0(sg, bx + 8, py);
+        xf += 8.0f;
+        const float px = xf - gx0;
+        t1 = px * au + cu;
+        if (radial) t1 = eval_radial_t(sg, t1, px * av + cv);
         raw1 = grad_index(t1);
         i1 = grad_index_clamp(raw1);
-        const bool same = i0 == i1 && (i0 == 0 || i0 == 255) && !sg->tiny;
-        const bool skip = same && sg->mix[i0][0] == 128u;
-        const bool line = same || (!sg->tiny && grad_line_ok(sg->stops, raw0, raw1) &&
-                                   (!sg->is_radial || (t0 > 0.15f && t1 > 0.15f)));
+        const bool same = i0 == i1 && (i0 == 0 || i0 == 255) && !tiny;
+        const bool skip = same && mix[i0][0] == 128u;
+        const bool line = same || (!tiny && grad_line_ok(stops, raw0, raw1) &&
+                                   (!radial || (t0 > 0.15f && t1 > 0.15f)));
         if (line && !skip) {
             if (n == 0u) {
                 from = bx;
-                ends[0] = sg->mix[i0];
+                ends[0] = mix[i0];
             }
-            ends[++n] = sg->mix[i1];
+            ends[++n] = mix[i1];
             if (n < 32u) continue;
         }
         if (n > 0u) {
@@ -3018,8 +3030,8 @@ static void *pool_take(svg_render_scratch_t *ctx, size_t bytes) {
 
 static void group_save(const render_target_t *rt, svg_render_group_t *g) {
     for (uint32_t y = g->y0; y < g->y1; ++y) {
-        memcpy(g->back + (size_t)(y - g->y0) * g->stride,
-               rt->fb + (size_t)(y - rt->band_y) * (size_t)rt->stride_px + g->x0, (size_t)(g->x1 - g->x0) * 2u);
+        svg_pie_copy_u16(g->back + (size_t)(y - g->y0) * g->stride,
+                         rt->fb + (size_t)(y - rt->band_y) * (size_t)rt->stride_px + g->x0, (size_t)(g->x1 - g->x0));
     }
 }
 
@@ -3115,9 +3127,13 @@ static const uint16_t k_lum_lo[256] = { LUM_64(LUM_LO, 0u), LUM_64(LUM_LO, 64u),
 /* 列 [x0, x1) の絵 pic を濃さ dst にする。outer は外側のマスク (なければ NULL) */
 static void mask_from_picture(uint8_t *dst, const uint16_t *pic, const uint8_t *outer, uint32_t x0, uint32_t x1) {
     if (!outer) {
-        for (uint32_t x = x0; x < x1; ++x) {
-            const uint32_t p = pic[x];
-            dst[x] = (uint8_t)(((uint32_t)k_lum_hi[p >> 8] + k_lum_lo[p & 0xFFu] + 128u) >> 8);
+        uint32_t x = x0;
+        for (int part = 0; part < 2; ++part) { /* 境界まで、まとめて、残り */
+            for (; x < x1 && (part || ((uintptr_t)(pic + x) & 15u)); ++x) {
+                const uint32_t p = pic[x];
+                dst[x] = (uint8_t)(((uint32_t)k_lum_hi[p >> 8] + k_lum_lo[p & 0xFFu] + 128u) >> 8);
+            }
+            if (!part) x += (uint32_t)svg_pie_lum(dst + x, pic + x, x1 - x);
         }
         return;
     }
@@ -4571,7 +4587,7 @@ static void still_keep(const svg_render_scratch_t *s, const uint16_t *fb, uint32
     if (c0 >= c1) return;
     const uint32_t left = c0 * SVG_RENDER_STILL_STEP, right = (c1 == cols) ? s->width : c1 * SVG_RENDER_STILL_STEP;
     for (uint32_t y = y0; y < y1; ++y) {
-        memcpy(s->still + (size_t)y * s->width + left, fb + (size_t)(y - y0) * stride + left, (right - left) * sizeof(uint16_t));
+        svg_pie_copy_u16(s->still + (size_t)y * s->width + left, fb + (size_t)(y - y0) * stride + left, right - left);
         memset(s->still_ok + y * cols + c0, 1, c1 - c0);
     }
 }
@@ -4601,7 +4617,7 @@ static bool render_rows(svg_render_scratch_t *ctx, const svg_render_node_table_t
     if (ctx->still && still_pays(ctx, x0, x1, y, y + n)) {
         if (still_ready(ctx, x0, x1, y, (uint32_t)y + n)) {
             for (uint32_t i = 0u; i < n; ++i) {
-                memcpy(fb + (size_t)i * stride_px + x0, ctx->still + ((size_t)y + i) * ctx->width + x0, (size_t)(x1 - x0) * sizeof(uint16_t));
+                svg_pie_copy_u16(fb + (size_t)i * stride_px + x0, ctx->still + ((size_t)y + i) * ctx->width + x0, (size_t)(x1 - x0));
             }
         } else {
             ctx->draw_to = ctx->still_end;

@@ -12,7 +12,8 @@ CONFIG_SPIRAM_SPEED_200M=y
 
 # For drawing speed: code runs from PSRAM instead of the slower flash, and the L2 cache is as large
 # as it can be, with long lines. It takes 512 KB of the internal RAM, which helps more than 256 KB
-# and the working memory of one core in what is left; about 75 KB stay free.
+# and the working memory of one core in what is left. The stacks of the drawing tasks are in PSRAM too
+# (measured: 1% slower); about 120 KB of the internal RAM stay free.
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 CONFIG_CACHE_L2_CACHE_512KB=y
 CONFIG_CACHE_L2_CACHE_LINE_128B=y
@@ -30,3 +31,8 @@ CONFIG_ULP_COPROC_RESERVE_MEM=4096
 
 # Light sleep runs from internal RAM.
 CONFIG_PM_SLEEP_FUNC_IN_IRAM=y
+
+# Nothing calls these while the cache is off (no interrupt handler that runs then allocates or uses a
+# ring buffer), so they need no internal RAM: 15 KB.
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
