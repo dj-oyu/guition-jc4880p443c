@@ -144,6 +144,7 @@ static void check_cost(void)
     COST("fmadd", "fmadd.s %[x], %[x], %[k], %[c]");
     COST("2 fmadd", "fmadd.s %[x], %[x], %[k], %[c]\nfmadd.s %[x], %[x], %[k], %[c]");
     COST("fsqrt", "fsqrt.s %[x], %[x]");
+    COST("fsqrt of a value that is not 1, then fmul", "fsqrt.s %[x], %[x]\nfmul.s %[x], %[x], %[k]");
     COST("fdiv", "fdiv.s %[x], %[x], %[k]");
     COST("fcvt both ways", "fcvt.w.s %[i], %[x], rtz\nfcvt.s.w %[x], %[i]");
     COST("fle", "fle.s %[i], %[x], %[k]\nadd %[i], %[i], %[i]");
