@@ -17,7 +17,9 @@
 #include "p4_music.h"
 
 /* StackChan sends only the text. A task turns it into sound at 24 kHz, a few times faster than it is
- * heard, and keeps up to two seconds ahead in PSRAM, so a heavy picture does not interrupt it. The
+ * heard, and keeps up to two seconds ahead in PSRAM, so a heavy picture does not interrupt it. With
+ * enough of it ahead, pictures go first: a page that is turned as a sentence begins must not wait
+ * until the whole sentence is computed. The
  * player of p4_music.c takes it from there, makes it 48 kHz and adds it to the song. */
 enum {
     RING = 1 << 16,              /* samples in PSRAM, a power of two; 2.7 s */
@@ -27,6 +29,9 @@ enum {
     HEAD = 8,                    /* number, voice, semitones, percent of the speed, 0 */
     STACK = 12 * 1024,           /* the library asks for 10 KB */
     PRIORITY = 4,                /* above the drawing helper and the video decoder: sound must not wait */
+    PRIORITY_AHEAD = 2,          /* below them, from ENOUGH until less than LOW is left */
+    ENOUGH = MAME_TTS_SAMPLE_RATE * 500 / 1000,
+    LOW = MAME_TTS_SAMPLE_RATE * 300 / 1000,
     CORE = 0,                    /* the panel task is on the other one */
     BEAT_MS = 1000,
     FULL = 1 << 15, QUIET = FULL / 4, /* loudness of the song, alone and under speech */
@@ -42,6 +47,7 @@ typedef struct {
 static const char *const tag = "speech";
 static SemaphoreHandle_t lock;
 static QueueHandle_t texts;
+static _Atomic(TaskHandle_t) maker;
 static mame_tts_t *_Atomic engine;
 static int16_t *ring;
 static struct {
@@ -54,6 +60,16 @@ static struct {
 static _Atomic unsigned pending; /* texts not yet computed */
 static _Atomic unsigned gaps;    /* times the sound ran out in the middle of a text */
 static _Atomic uint32_t last;    /* number of the text that came last */
+
+/* Called by the maker, and by the player: the maker may not get to run when it is below the drawing. */
+static void hurry(uint32_t have)
+{
+    const TaskHandle_t task = atomic_load(&maker);
+    const UBaseType_t priority = have < LOW ? PRIORITY : PRIORITY_AHEAD;
+    if (task && (have < LOW || have >= ENOUGH) && uxTaskPriorityGet(task) != priority) {
+        vTaskPrioritySet(task, priority);
+    }
+}
 
 static bool take_samples(void *user, const int16_t *pcm, size_t count)
 {
@@ -68,6 +84,7 @@ static bool take_samples(void *user, const int16_t *pcm, size_t count)
             }
             sound.sounding = true;
         }
+        const uint32_t have = sound.head - sound.tail;
         xSemaphoreGive(lock);
         if (!go) {
             return false;
@@ -76,6 +93,7 @@ static bool take_samples(void *user, const int16_t *pcm, size_t count)
             if (quiet && p4_speech_ready()) {
                 p4_music_wake();
             }
+            hurry(have);
             return true;
         }
         vTaskDelay(pdMS_TO_TICKS(20));
@@ -102,6 +120,7 @@ static mame_tts_t *open_engine(void)
 static void make(void *context)
 {
     (void)context;
+    atomic_store(&maker, xTaskGetCurrentTaskHandle());
     for (;;) {
         item_t item;
         xQueueReceive(texts, &item, portMAX_DELAY);
@@ -112,7 +131,9 @@ static void make(void *context)
         const bool go = engine && item.round == sound.round;
         sound.making = go;
         sound.sounding = false;
+        const uint32_t have = sound.head - sound.tail;
         xSemaphoreGive(lock);
+        hurry(have);
         if (go) {
             const unsigned before = atomic_load(&gaps);
             const mame_tts_err_t err = mame_tts_speak(engine, item.text, &item.options, take_samples, &item.round);
@@ -168,6 +189,7 @@ static void forget(void)
     sound.tail = sound.head;
     sound.started = false;
     xSemaphoreGive(lock);
+    hurry(0); /* to the end of the text that is being computed */
     if (engine) {
         mame_tts_stop(engine);
     }
@@ -274,7 +296,9 @@ void p4_speech_mix(int16_t *pcm, size_t samples)
                 atomic_fetch_add(&gaps, 1);
             }
         }
+        const uint32_t have = sound.head - sound.tail;
         xSemaphoreGive(lock);
+        hurry(have);
     }
 }
 
