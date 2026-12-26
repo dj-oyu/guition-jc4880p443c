@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "p4_panel.h"
@@ -82,7 +83,7 @@ static bool two_cores(void)
         start = xSemaphoreCreateBinary();
         done = xSemaphoreCreateBinary();
         ready = scratch[1] && start && done &&
-                xTaskCreatePinnedToCore(help, "svg_draw", HELP_STACK, NULL, HELP_PRIORITY, NULL, 0) == pdPASS;
+                xTaskCreatePinnedToCoreWithCaps(help, "svg_draw", HELP_STACK, NULL, HELP_PRIORITY, NULL, 0, MALLOC_CAP_SPIRAM) == pdPASS;
     }
     return ready;
 }

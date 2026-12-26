@@ -436,7 +436,7 @@ static void open_wire(void)
         uart_set_pin(WIRE_UART, WIRE_TX, WIRE_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK ||
         uart_set_rx_full_threshold(WIRE_UART, WIRE_EARLY) != ESP_OK ||
         gpio_pullup_en(WIRE_RX) != ESP_OK || /* nothing may be plugged in */
-        xTaskCreate(drain_wire, "drawing_wire", 3072, NULL, 10, NULL) != pdPASS) {
+        xTaskCreateWithCaps(drain_wire, "drawing_wire", 3072, NULL, 10, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
         ESP_LOGE(tag, "No UART; only the USB relay works");
         if (wire) {
             vStreamBufferDeleteWithCaps(wire);
@@ -733,6 +733,7 @@ void p4_drawing_open(mu_font_t face)
     font = face;
     p4_video_open(request_update);
     if (!drawing) {
+        p4_signage_find();
         open_encoder();
         lock = xSemaphoreCreateMutex();
         drawing = heap_caps_calloc(1, sizeof(*drawing), MALLOC_CAP_SPIRAM);
@@ -745,7 +746,7 @@ void p4_drawing_open(mu_font_t face)
             p4_svg_draw_prepare(&drawing->renderer);
             svg_renderer_set_lock(&drawing->renderer, take_lock, give_lock, lock);
         }
-        if (!drawing || !lock || xTaskCreate(receive, "drawing_rx", 6144, NULL, 4, &receiver) != pdPASS) {
+        if (!drawing || !lock || xTaskCreateWithCaps(receive, "drawing_rx", 6144, NULL, 4, &receiver, MALLOC_CAP_SPIRAM) != pdPASS) {
             ESP_LOGE(tag, "Not enough memory");
             heap_caps_free(drawing);
             drawing = NULL;

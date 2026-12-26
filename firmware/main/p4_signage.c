@@ -10,6 +10,7 @@
 #include "esp_timer.h"
 #include "ir_framing.h"
 #include "p4_panel.h"
+#include "p4_profile.h"
 #include "p4_svg_draw.h"
 #include "svg_anim.h"
 
@@ -95,6 +96,60 @@ static void check_mix(void)
 #endif
 
 #ifdef GUITION_SIGNAGE_BENCH
+/* What one instruction costs when the next one waits for its result: the gradients are set up in floating point. */
+#define COST(name, body) do { \
+        float x = 1.37f; const float k = 1.0001f, c = 0.001f; int32_t i = 1234567, n = 4096; \
+        const uint32_t t = esp_cpu_get_cycle_count(); \
+        __asm__ volatile("1:\n" body "\naddi %[n], %[n], -1\nbnez %[n], 1b" \
+                         : [x] "+f"(x), [i] "+r"(i), [n] "+r"(n) : [k] "f"(k), [c] "f"(c)); \
+        const uint32_t spent = esp_cpu_get_cycle_count() - t; \
+        ESP_LOGW(tag, "COST %s: %u.%02u cycles", name, (unsigned)(spent / 4096), (unsigned)(spent / 41 % 100)); \
+    } while (0)
+
+/* The luminance of every colour, at each place in a block of 8, against the plain formula. */
+static void check_lum(void)
+{
+    enum { PIXELS = 512 };
+    static uint16_t __attribute__((aligned(16))) from[PIXELS];
+    static uint8_t __attribute__((aligned(16))) to[PIXELS];
+    uint32_t bad = 0, cycles = 0, done = 0;
+    for (uint32_t first = 0; first < 65536; first += PIXELS - 3) {
+        for (uint32_t i = 0; i < PIXELS; ++i) {
+            from[i] = (uint16_t)(first + i);
+        }
+        memset(to, 0x5A, sizeof(to));
+        const uint32_t t = esp_cpu_get_cycle_count();
+        done += svg_pie_lum(to, from, PIXELS);
+        cycles += esp_cpu_get_cycle_count() - t;
+        for (uint32_t i = 0; i < PIXELS; ++i) {
+            const uint32_t p = from[i], r = p >> 11, g = (p >> 5) & 63, b = p & 31;
+            const uint32_t want = (54 * ((r << 3) | (r >> 2)) + 183 * ((g << 2) | (g >> 4)) + 19 * ((b << 3) | (b >> 2)) + 128) >> 8;
+            if (to[i] != want && !bad++) {
+                ESP_LOGE(tag, "LUM of %04x: %u, should be %u", (unsigned)p, to[i], (unsigned)want);
+            }
+        }
+    }
+    ESP_LOGW(tag, "LUM: %u wrong of %u, %u.%02u cycles per pixel", (unsigned)bad, (unsigned)done,
+             (unsigned)(cycles / (done ? done : 1)), (unsigned)(cycles * 100 / (done ? done : 1) % 100));
+}
+
+static void check_cost(void)
+{
+    COST("empty loop", "nop");
+    COST("add", "add %[i], %[i], %[i]");
+    COST("mul", "mul %[i], %[i], %[i]");
+    COST("div", "ori %[i], %[i], 1024\ndiv %[i], %[i], %[n]");
+    COST("fadd", "fadd.s %[x], %[x], %[c]");
+    COST("fmul", "fmul.s %[x], %[x], %[k]");
+    COST("fmadd", "fmadd.s %[x], %[x], %[k], %[c]");
+    COST("2 fmadd", "fmadd.s %[x], %[x], %[k], %[c]\nfmadd.s %[x], %[x], %[k], %[c]");
+    COST("fsqrt", "fsqrt.s %[x], %[x]");
+    COST("fdiv", "fdiv.s %[x], %[x], %[k]");
+    COST("fcvt both ways", "fcvt.w.s %[i], %[x], rtz\nfcvt.s.w %[x], %[i]");
+    COST("fle", "fle.s %[i], %[x], %[k]\nadd %[i], %[i], %[i]");
+    COST("flw", "fsw %[x], -4(sp)\nflw %[x], -4(sp)");
+}
+
 #include "renderer_fx.h"
 
 /* One color blended with a coverage per pixel, against the exact formula. */
@@ -224,23 +279,19 @@ static void print_tiles(const char *name, unsigned at, const uint16_t *pixels)
 }
 #endif
 
-static bool map(void)
+/* Mapping stops the cache for a moment, which a task whose stack is in PSRAM must not do: the main task calls this. */
+void p4_signage_find(void)
 {
     if (head) {
-        return true;
+        return;
     }
-#ifdef GUITION_SIGNAGE_BENCH
-    check_mix();
-    check_cover();
-    check_fx();
-#endif
     const esp_partition_t *const partition =
         esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
     esp_partition_mmap_handle_t handle;
     const void *data;
     if (!partition ||
         esp_partition_mmap(partition, 0, partition->size, ESP_PARTITION_MMAP_DATA, &data, &handle) != ESP_OK) {
-        return false;
+        return;
     }
     const head_t *const found = data;
     bool good = !memcmp(found->magic, "SVGS", 4) && found->protocol == IR_PROTOCOL_VERSION &&
@@ -255,11 +306,10 @@ static bool map(void)
     if (!good) {
         esp_partition_munmap(handle);
         ESP_LOGW(tag, "No pictures for this firmware");
-        return false;
+        return;
     }
     head = found;
     ESP_LOGI(tag, "%" PRIu32 " pages, %" PRIu32 " bytes", head->pages, head->size);
-    return true;
 }
 
 static bool apply(const uint8_t *packet, size_t size, void *context)
@@ -299,10 +349,17 @@ static bool load(const page_t *entry)
 
 bool p4_signage_start(void)
 {
-    if (!map()) {
+    if (!head) {
         return false;
     }
     if (!signage) {
+#ifdef GUITION_SIGNAGE_BENCH
+        check_mix();
+        check_cover();
+        check_fx();
+        check_lum();
+        check_cost();
+#endif
         signage = heap_caps_calloc(1, sizeof(*signage), MALLOC_CAP_SPIRAM);
         if (!signage) {
             return false;
@@ -318,8 +375,8 @@ bool p4_signage_start(void)
 
 bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
 {
-    const int64_t now = esp_timer_get_time();
 #ifdef GUITION_SIGNAGE_BENCH
+    int64_t now = esp_timer_get_time();
     static unsigned bench_frames, bench_us, bench_first, bench_area, bench_at, bench_move, bench_crc;
     static int64_t bench_start;
     const bool due = page_at && bench_frames == BENCH_FRAMES;
@@ -339,11 +396,16 @@ bool p4_signage_draw(uint16_t *pixels, bool fresh, svg_rect_t *changed)
         /* the last frame: all the changes since the first one, drawn piece by piece */
         print_tiles("LATER", bench_at, pixels);
         bench_frames = bench_us = bench_area = bench_move = 0;
+        p4_profile_report("page", page);
+        now = esp_timer_get_time(); /* without what was printed */
     } else if (bench_frames == 1) {
+        p4_profile_report("first", page);
+        now = esp_timer_get_time();
         bench_start = now;
         p4_svg_draw_bench = (p4_svg_draw_bench_t){0}; /* the first frame is counted apart */
     }
 #else
+    const int64_t now = esp_timer_get_time();
     const bool due = page_at && now - page_at >= (int64_t)pages()[page].show_ms * 1000;
 #endif
     if (!page_at || due) {

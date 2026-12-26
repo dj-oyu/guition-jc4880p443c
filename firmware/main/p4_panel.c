@@ -12,6 +12,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "freertos/idf_additions.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -365,9 +366,9 @@ esp_err_t panel_init(void)
     ESP_RETURN_ON_ERROR(ppa_register_client(&config, &ppa), TAG, "PPA engine");
     xEventGroupSetBits(free_rows, ALL_STRIPS);
     /* Above the tasks that draw: it mostly waits for the PPA, and they wait for it. */
-    ESP_RETURN_ON_FALSE(xTaskCreatePinnedToCore(rotate_task, "rotate", 4096, NULL, 6, NULL, 0) == pdPASS,
+    ESP_RETURN_ON_FALSE(xTaskCreatePinnedToCoreWithCaps(rotate_task, "rotate", 4096, NULL, 6, NULL, 0, MALLOC_CAP_SPIRAM) == pdPASS,
                         ESP_ERR_NO_MEM, TAG, "Rotate task");
-    return xTaskCreatePinnedToCore(render_task, "panel", 12 * 1024 /* drawings: see HELP_STACK in p4_svg_draw.c */, NULL, 5, NULL, 1) == pdPASS
+    return xTaskCreatePinnedToCoreWithCaps(render_task, "panel", 12 * 1024 /* drawings: see HELP_STACK in p4_svg_draw.c */, NULL, 5, NULL, 1, MALLOC_CAP_SPIRAM) == pdPASS
         ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
