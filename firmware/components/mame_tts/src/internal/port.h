@@ -9,7 +9,7 @@
 #if defined(ESP_PLATFORM)
 #include "esp_attr.h"
 #include "sdkconfig.h"
-#define MAME_HOT IRAM_ATTR
+#define MAME_HOT  // Guition: upstream has IRAM_ATTR
 #else
 #define MAME_HOT
 #endif

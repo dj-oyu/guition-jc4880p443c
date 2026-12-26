@@ -16,12 +16,10 @@ constexpr size_t kHeader = 16;  // keeps the size, and keeps the alignment
 
 void *raw_alloc(size_t bytes, Mem kind, bool internal_only) {
 #if defined(ESP_PLATFORM)
-  const uint32_t in = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, ext = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
-  const bool fast = kind == Mem::Fast || internal_only;
-  void *p = heap_caps_aligned_alloc(16, bytes, fast ? in : ext);
-  if (!p && !(internal_only)) p = heap_caps_aligned_alloc(16, bytes, fast ? ext : in);
-  if (!p && internal_only) p = heap_caps_aligned_alloc(16, bytes, MALLOC_CAP_8BIT);
-  return p;
+  // Guition: all of it in PSRAM. Upstream takes internal RAM for Mem::Fast, down to the last of it and
+  // then RTC RAM, where the vector instructions fault. MALLOC_CAP_DMA leaves RTC RAM out.
+  (void)kind;
+  return heap_caps_aligned_alloc(16, bytes, MALLOC_CAP_8BIT | (internal_only ? MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA : MALLOC_CAP_SPIRAM));
 #else
   (void)kind; (void)internal_only;
   void *p = nullptr;

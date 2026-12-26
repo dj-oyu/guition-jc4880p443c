@@ -25,6 +25,7 @@
 #include "p4_music.h"
 #include "p4_panel.h"
 #include "p4_signage.h"
+#include "p4_speech.h"
 #include "p4_svg_draw.h"
 #include "p4_video.h"
 #include "renderer.h"
@@ -36,7 +37,7 @@
  * bytes, so a damaged one is dropped and the next one starts clean. A packet of type
  * PACKET_COMMAND holds one of the texts in braces below; the others go to the renderer.
  * The P4 answers in lines of text. Once a second it sends
- * "svglink <id> <width> <height> music video stream" (it can play songs, clips and live video), where id is the CRC32 of the scene on screen
+ * "svglink <id> <width> <height> music video stream speech" (what it can play besides scenes), where id is the CRC32 of the scene on screen
  * (0 for none) and the size is that of the screen in pixels. The sender repeats
  * the scene if the id differs.
  * A tap sends "svgpick <id> <node>...": the scene on screen and the nodes whose box holds
@@ -60,6 +61,12 @@
  * how much it has without a gap (the sender goes on from there when that stops growing), 0 waiting
  * for bytes, 1 playing, or 2 over, and how far it has played. {"volume":<0 to 100>} sets the volume;
  * it does not end a mute from Settings.
+ * A packet of type PACKET_SPEECH holds a text to speak (p4_speech.c): its number (little-endian uint32),
+ * the voice (0 yamato, 1 mio, 2 heart, 3 michael), the pitch in semitones (int8), the speed in percent
+ * (0: 100), a zero, then up to 2000 bytes of UTF-8. It waits for the texts before it, up to 8, and a song
+ * goes on quietly under it. The same number again changes nothing, and 0 ends all speech. When a text
+ * is taken, when all is said, and every second the P4 sends "svgspeech <number> <state> <gaps>": the last
+ * text it took, 1 speaking or 2 over, and how often the sound ran out since the start.
  * A packet of type PACKET_VIDEO holds a part of a clip in the same way, and "svgvideo <clip> <bytes>
  * <state> <pictures shown>" answers it (p4_video.c). The clip is two little-endian uint16, the pictures
  * per second and how often to play it (0: until a touch, another clip or the number 0), then each
@@ -82,6 +89,7 @@ enum {
     PACKET_MUSIC = 0x41,
     PACKET_VIDEO = 0x42,
     PACKET_STREAM = 0x43,
+    PACKET_SPEECH = 0x44,
     COMMAND_SIZE = 64,     /* with its NUL */
     FRAME_SIZE = PACKET_SIZE + PACKET_SIZE / 254 + 1, /* COBS without the zero at its end */
     RX_SIZE = 16384, /* a fifth of a second of a busy scene */
@@ -538,6 +546,10 @@ static bool apply_frame(port_t port, uint32_t *next, uint32_t *shown)
         p4_music_take(text, header.payload_len);
         return false;
     }
+    if (header.pkt_type == PACKET_SPEECH && ir_packet_validate(drawing->packet, size, &header, &text)) {
+        p4_speech_take(text, header.payload_len);
+        return false;
+    }
     if ((header.pkt_type == PACKET_VIDEO || header.pkt_type == PACKET_STREAM) &&
         ir_packet_validate(drawing->packet, size, &header, &text)) {
         p4_video_take(text, header.payload_len, header.pkt_type == PACKET_STREAM);
@@ -653,8 +665,8 @@ static void receive(void *context)
                 send_shot(0);
             }
             if (now >= link_at || shown != told) {
-                char reply[56];
-                const int size = snprintf(reply, sizeof(reply), "\nsvglink %" PRIu32 " %d %d music video stream\n", shown,
+                char reply[64];
+                const int size = snprintf(reply, sizeof(reply), "\nsvglink %" PRIu32 " %d %d music video stream speech\n", shown,
                                           P4_UI_WIDTH, P4_UI_HEIGHT);
                 reply_to(PORT_USB, reply, size);
                 reply_to(PORT_WIRE, reply, size);
@@ -666,6 +678,12 @@ static void receive(void *context)
             if (music_size) {
                 reply_to(PORT_USB, music, music_size);
                 reply_to(PORT_WIRE, music, music_size);
+            }
+            char speech[P4_SPEECH_LINE];
+            const int speech_size = p4_speech_report(speech);
+            if (speech_size) {
+                reply_to(PORT_USB, speech, speech_size);
+                reply_to(PORT_WIRE, speech, speech_size);
             }
             char video[P4_VIDEO_LINE];
             const int video_size = p4_video_report(video);

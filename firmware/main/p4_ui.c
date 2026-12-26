@@ -67,8 +67,8 @@ void p4_ui_run(void)
 {
     ESP_ERROR_CHECK(mu_font_add(font_start, font_end - font_start, FONT_PX, &font));
     p4_settings_init(font);
+    const esp_err_t err = p4_touch_init(); /* first: sound needs its I2C bus */
     p4_ui_show_drawing();
-    const esp_err_t err = p4_touch_init();
     if (err != ESP_OK) { /* the drawings do not need it */
         ESP_LOGW(tag, "Touch unavailable: %s", esp_err_to_name(err));
         vTaskSuspend(NULL);

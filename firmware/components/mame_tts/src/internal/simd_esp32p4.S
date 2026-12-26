@@ -6,7 +6,7 @@
 #if defined(ESP_PLATFORM)
 #include "sdkconfig.h"
 #if CONFIG_IDF_TARGET_ESP32P4 && !defined(MAME_TTS_NO_SIMD)
-  .section .iram1.mame_dot8, "ax"
+  .section .text.mame_dot8, "ax"  // Guition: upstream has .iram1
   .align 4
   .global mame_dot8_p4
   .type mame_dot8_p4, @function
