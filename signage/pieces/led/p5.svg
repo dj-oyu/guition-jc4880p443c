@@ -1,0 +1,67 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<linearGradient id="gap5" gradientUnits="userSpaceOnUse" x1="368" y1="0" x2="432" y2="0"><stop offset="0" stop-color="#38507f"/><stop offset=".5" stop-color="#101a33"/><stop offset="1" stop-color="#6b3f52"/></linearGradient>
+<radialGradient id="flash" gradientUnits="userSpaceOnUse" cx="400" cy="250" r="26"><stop offset="0" stop-color="#FFF6DC"/><stop offset="1" stop-color="#FFD07A" stop-opacity="0"/></radialGradient>
+</defs>
+
+<rect x="0" y="0" width="800" height="480" fill="url(#deep)"/>
+
+<rect x="116" y="180" width="258" height="212" rx="10" fill="#1c3455" stroke="#3FA9E0" stroke-width="1.8" opacity=".9"/>
+<rect x="426" y="180" width="258" height="212" rx="10" fill="#40232f" stroke="#FF6A55" stroke-width="1.8" opacity=".9"/>
+
+<g fill="#8FD6FF" opacity=".45">
+<circle cx="170" cy="240" r="3.2"/><circle cx="212" cy="318" r="3.2"/><circle cx="254" cy="364" r="3.2"/><circle cx="300" cy="252" r="3.2"/><circle cx="330" cy="336" r="3.2"/><circle cx="182" cy="372" r="3.2"/>
+</g>
+<g fill="none" stroke="#F0B030" stroke-width="1.8" opacity=".45">
+<circle cx="630" cy="240" r="5"/><circle cx="588" cy="318" r="5"/><circle cx="546" cy="364" r="5"/><circle cx="500" cy="252" r="5"/><circle cx="470" cy="336" r="5"/><circle cx="650" cy="372" r="5"/>
+</g>
+
+<rect x="378" y="180" width="44" height="212" fill="url(#gap5)" opacity=".92">
+<animate attributeName="x" values="388;388;366;366;388" keyTimes="0;.2;.5;.86;1" dur="9s" repeatCount="indefinite"/>
+<animate attributeName="width" values="24;24;68;68;24" keyTimes="0;.2;.5;.86;1" dur="9s" repeatCount="indefinite"/>
+</rect>
+
+<g fill="#8FD6FF">
+<g><animateMotion dur="4.6s" repeatCount="indefinite" path="M160,300 L386,300"/><animate attributeName="opacity" dur="4.6s" values="0;1;1;0" keyTimes="0;.14;.9;1" repeatCount="indefinite"/><circle r="3.6"/></g>
+<g opacity="0"><animateMotion dur="5.4s" begin="1.2s" repeatCount="indefinite" path="M176,344 L386,332"/><animate attributeName="opacity" dur="5.4s" begin="1.2s" values="0;1;1;0" keyTimes="0;.14;.9;1" repeatCount="indefinite"/><circle r="3.2"/></g>
+<g opacity="0"><animateMotion dur="6.2s" begin="2.6s" repeatCount="indefinite" path="M160,256 L386,290"/><animate attributeName="opacity" dur="6.2s" begin="2.6s" values="0;1;1;0" keyTimes="0;.14;.9;1" repeatCount="indefinite"/><circle r="3.2"/></g>
+</g>
+
+<g fill="none" stroke="#F0B030" stroke-width="2">
+<g><animateMotion dur="5.8s" repeatCount="indefinite" path="M650,300 L414,300"/><animate attributeName="opacity" dur="5.8s" values="0;1;1;0" keyTimes="0;.14;.9;1" repeatCount="indefinite"/><circle r="5"/></g>
+<g opacity="0"><animateMotion dur="6.6s" begin="1.8s" repeatCount="indefinite" path="M640,248 L414,266"/><animate attributeName="opacity" dur="6.6s" begin="1.8s" values="0;1;1;0" keyTimes="0;.14;.9;1" repeatCount="indefinite"/><circle r="4.6"/></g>
+</g>
+
+<circle cx="400" cy="300" r="24" fill="url(#flash)">
+<animate attributeName="r" values="6;26;6" dur="4.6s" repeatCount="indefinite"/>
+<animate attributeName="opacity" values="0;1;.15;0" dur="4.6s" repeatCount="indefinite"/>
+</circle>
+<circle cx="400" cy="252" r="22" fill="url(#flash)">
+<animate attributeName="r" values="5;24;5" dur="5.4s" begin="1.2s" repeatCount="indefinite"/>
+<animate attributeName="opacity" values="0;1;.15;0" dur="5.4s" begin="1.2s" repeatCount="indefinite"/>
+</circle>
+<circle cx="400" cy="344" r="22" fill="url(#flash)">
+<animate attributeName="r" values="5;24;5" dur="6.2s" begin="2.6s" repeatCount="indefinite"/>
+<animate attributeName="opacity" values="0;1;.15;0" dur="6.2s" begin="2.6s" repeatCount="indefinite"/>
+</circle>
+
+<g fill="#F8F2FC" font-size="18" text-anchor="middle" opacity=".8">
+<text x="378" y="216">+</text><text x="378" y="272">+</text><text x="378" y="328">+</text>
+</g>
+<g fill="#F8F2FC" font-size="18" text-anchor="middle" opacity=".8">
+<text x="422" y="244">−</text><text x="422" y="300">−</text><text x="422" y="356">−</text>
+</g>
+
+<text x="241" y="216" font-size="24" fill="#3FA9E0" text-anchor="middle">n形</text>
+<text x="559" y="216" font-size="24" fill="#FF6A55" text-anchor="middle">p形</text>
+
+<text x="52" y="56" font-size="16" fill="#FFB7D5">p形とn形を接げる</text>
+<text x="52" y="96" font-size="30" fill="#F8F2FC">消え合った所に、空っぽの層</text>
+
+<g stroke="#A99CC4" stroke-width="1.3" fill="none" opacity=".7">
+<path d="M400,398 L400,418"/>
+</g>
+<text x="400" y="436" font-size="16" fill="#A99CC4" text-anchor="middle">空乏層</text>
+
+<text x="400" y="462" font-size="16" fill="#D2C6E4" text-anchor="middle">この層の中では運び手が消えているので、それ以上流れない。</text>
+</svg>

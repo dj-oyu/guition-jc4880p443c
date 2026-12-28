@@ -1,7 +1,7 @@
 # Signage pictures
 
 The pictures the board plays when nobody touches it and nothing new arrives for
-two minutes. There are 15 pieces with 63 pages, all animated SVG or short documents.
+two minutes. There are 18 pieces with 73 pages, all animated SVG or short documents.
 
 | Path | Contents |
 | --- | --- |
