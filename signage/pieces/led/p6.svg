@@ -1,0 +1,56 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<linearGradient id="gap6" gradientUnits="userSpaceOnUse" x1="372" y1="0" x2="428" y2="0"><stop offset="0" stop-color="#38507f"/><stop offset=".5" stop-color="#16223f"/><stop offset="1" stop-color="#6b3f52"/></linearGradient>
+<radialGradient id="flash6" gradientUnits="userSpaceOnUse" cx="400" cy="286" r="40"><stop offset="0" stop-color="#FFF6DC"/><stop offset="1" stop-color="#FFD07A" stop-opacity="0"/></radialGradient>
+</defs>
+
+<rect x="0" y="0" width="800" height="480" fill="url(#deep)"/>
+
+<g stroke="#D2C6E4" stroke-width="2.6" fill="none" opacity=".7">
+<path d="M96,292 L34,292"/>
+<path d="M714,292 L766,292"/>
+</g>
+
+<text x="28" y="262" font-size="26" fill="#3FA9E0">−</text>
+<text x="772" y="262" font-size="26" fill="#FF6A55" text-anchor="end">+</text>
+
+<rect x="116" y="180" width="258" height="212" rx="10" fill="#1c3455" stroke="#3FA9E0" stroke-width="1.8" opacity=".9"/>
+<rect x="426" y="180" width="258" height="212" rx="10" fill="#40232f" stroke="#FF6A55" stroke-width="1.8" opacity=".9"/>
+<rect x="96" y="186" width="12" height="200" rx="3" fill="#D2C6E4" opacity=".5"/>
+<rect x="702" y="186" width="12" height="200" rx="3" fill="#D2C6E4" opacity=".5"/>
+
+<g fill="#8FD6FF" opacity=".45">
+<circle cx="170" cy="240" r="3"/><circle cx="210" cy="320" r="3"/><circle cx="250" cy="366" r="3"/><circle cx="300" cy="252" r="3"/><circle cx="330" cy="336" r="3"/><circle cx="180" cy="372" r="3"/>
+</g>
+<g fill="none" stroke="#F0B030" stroke-width="1.8" opacity=".45">
+<circle cx="630" cy="240" r="4.6"/><circle cx="590" cy="320" r="4.6"/><circle cx="550" cy="366" r="4.6"/><circle cx="500" cy="252" r="4.6"/><circle cx="470" cy="336" r="4.6"/><circle cx="650" cy="372" r="4.6"/>
+</g>
+
+<rect x="372" y="180" width="56" height="212" fill="url(#gap6)" opacity=".9">
+<animate attributeName="x" values="372;372;389;389;372" keyTimes="0;.16;.34;.72;.9" dur="9s" repeatCount="indefinite"/>
+<animate attributeName="width" values="56;56;22;22;56" keyTimes="0;.16;.34;.72;.9" dur="9s" repeatCount="indefinite"/>
+</rect>
+
+<circle cx="400" cy="286" r="34" fill="url(#flash6)">
+<animate attributeName="opacity" values="0;.2;.9;.9;.2;0" keyTimes="0;.2;.36;.62;.8;1" dur="9s" repeatCount="indefinite"/>
+</circle>
+
+<g fill="#8FD6FF">
+<g><animateMotion dur="9s" repeatCount="indefinite" path="M160,300 L386,300 L620,300"/><animate attributeName="opacity" dur="9s" values="0;0;1;1;0;0" keyTimes="0;.2;.34;.86;.94;1" repeatCount="indefinite"/><circle r="3.4"/></g>
+<g opacity="0"><animateMotion dur="9s" begin=".6s" repeatCount="indefinite" path="M170,346 L386,334 L620,330"/><animate attributeName="opacity" dur="9s" begin=".6s" values="0;0;1;1;0;0" keyTimes="0;.2;.34;.86;.94;1" repeatCount="indefinite"/><circle r="3"/></g>
+<g opacity="0"><animateMotion dur="9s" begin="1.2s" repeatCount="indefinite" path="M160,252 L386,268 L620,262"/><animate attributeName="opacity" dur="9s" begin="1.2s" values="0;0;1;1;0;0" keyTimes="0;.2;.34;.86;.94;1" repeatCount="indefinite"/><circle r="3"/></g>
+</g>
+
+<g fill="none" stroke="#F0B030" stroke-width="2">
+<g><animateMotion dur="9s" repeatCount="indefinite" path="M640,300 L414,300 L170,300"/><animate attributeName="opacity" dur="9s" values="0;0;1;1;0;0" keyTimes="0;.2;.34;.86;.94;1" repeatCount="indefinite"/><circle r="5"/></g>
+<g opacity="0"><animateMotion dur="9s" begin=".8s" repeatCount="indefinite" path="M640,246 L414,258 L170,252"/><animate attributeName="opacity" dur="9s" begin=".8s" values="0;0;1;1;0;0" keyTimes="0;.2;.34;.86;.94;1" repeatCount="indefinite"/><circle r="4.6"/></g>
+</g>
+
+<text x="241" y="216" font-size="24" fill="#3FA9E0" text-anchor="middle">n形</text>
+<text x="559" y="216" font-size="24" fill="#FF6A55" text-anchor="middle">p形</text>
+
+<text x="52" y="56" font-size="16" fill="#FFB7D5">順方向の電圧</text>
+<text x="52" y="96" font-size="30" fill="#F8F2FC">p側に＋、n側に−をつなぐ</text>
+
+<text x="400" y="452" font-size="17" fill="#D2C6E4" text-anchor="middle">障壁が低くなって、電子と正孔が接合へ流れこむ。</text>
+</svg>

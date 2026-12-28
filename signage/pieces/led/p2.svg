@@ -1,0 +1,57 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<radialGradient id="f2" gradientUnits="userSpaceOnUse" cx="330" cy="290" r="250"><stop offset="0" stop-color="#9B6BFF" stop-opacity=".16"/><stop offset="1" stop-color="#9B6BFF" stop-opacity="0"/></radialGradient>
+</defs>
+
+<rect x="0" y="0" width="800" height="480" fill="url(#deep)"/>
+<circle cx="330" cy="290" r="246" fill="url(#f2)"/>
+
+<g stroke="#4C3879" stroke-width="2.6" opacity=".85" fill="none">
+<path d="M140,212 L244,212"/><path d="M244,212 L348,212"/><path d="M348,212 L452,212"/>
+<path d="M140,292 L244,292"/><path d="M244,292 L348,292"/><path d="M348,292 L452,292"/>
+<path d="M140,372 L244,372"/><path d="M244,372 L348,372"/><path d="M348,372 L452,372"/>
+<path d="M140,212 L140,292"/><path d="M140,292 L140,372"/>
+<path d="M244,212 L244,292"/><path d="M244,292 L244,372"/>
+<path d="M348,212 L348,292"/><path d="M348,292 L348,372"/>
+<path d="M452,212 L452,292"/><path d="M452,292 L452,372"/>
+</g>
+
+<g fill="#8FD6FF">
+<animate attributeName="opacity" values=".7;1;.78;1;.7" dur="6s" repeatCount="indefinite"/>
+<circle cx="188" cy="207" r="3.8"/><circle cx="196" cy="217" r="3.8"/>
+<circle cx="292" cy="207" r="3.8"/><circle cx="300" cy="217" r="3.8"/>
+<circle cx="396" cy="207" r="3.8"/><circle cx="404" cy="217" r="3.8"/>
+<circle cx="188" cy="287" r="3.8"/><circle cx="196" cy="297" r="3.8"/>
+<circle cx="292" cy="287" r="3.8"/><circle cx="300" cy="297" r="3.8"/>
+<circle cx="396" cy="287" r="3.8"/><circle cx="404" cy="297" r="3.8"/>
+<circle cx="188" cy="367" r="3.8"/><circle cx="196" cy="377" r="3.8"/>
+<circle cx="292" cy="367" r="3.8"/><circle cx="300" cy="377" r="3.8"/>
+<circle cx="396" cy="367" r="3.8"/><circle cx="404" cy="377" r="3.8"/>
+<circle cx="135" cy="252" r="3.8"/><circle cx="145" cy="252" r="3.8"/>
+<circle cx="135" cy="332" r="3.8"/><circle cx="145" cy="332" r="3.8"/>
+<circle cx="239" cy="252" r="3.8"/><circle cx="249" cy="252" r="3.8"/>
+<circle cx="239" cy="332" r="3.8"/><circle cx="249" cy="332" r="3.8"/>
+<circle cx="343" cy="252" r="3.8"/><circle cx="353" cy="252" r="3.8"/>
+<circle cx="343" cy="332" r="3.8"/><circle cx="353" cy="332" r="3.8"/>
+<circle cx="447" cy="252" r="3.8"/><circle cx="457" cy="252" r="3.8"/>
+<circle cx="447" cy="332" r="3.8"/><circle cx="457" cy="332" r="3.8"/>
+</g>
+
+<g fill="#22315a" stroke="#3D5288" stroke-width="1.7">
+<circle cx="140" cy="212" r="14"/><circle cx="244" cy="212" r="14"/><circle cx="348" cy="212" r="14"/><circle cx="452" cy="212" r="14"/>
+<circle cx="140" cy="292" r="14"/><circle cx="244" cy="292" r="14"/><circle cx="348" cy="292" r="14"/><circle cx="452" cy="292" r="14"/>
+<circle cx="140" cy="372" r="14"/><circle cx="244" cy="372" r="14"/><circle cx="348" cy="372" r="14"/><circle cx="452" cy="372" r="14"/>
+</g>
+
+<text x="348" y="298" font-size="16" fill="#F8F2FC" text-anchor="middle">Si</text>
+
+<g fill="#8FD6FF"><circle cx="500" cy="200" r="3.8"/><circle cx="510" cy="200" r="3.8"/></g>
+<text x="520" y="206" font-size="16" fill="#A99CC4">共有の電子</text>
+<g fill="#22315a" stroke="#3D5288" stroke-width="1.6"><circle cx="504" cy="246" r="11"/></g>
+<text x="520" y="251" font-size="16" fill="#A99CC4">ケイ素原子</text>
+
+<text x="52" y="56" font-size="16" fill="#FFB7D5">純粋なケイ素</text>
+<text x="52" y="96" font-size="30" fill="#F8F2FC">電子は、全部が結びつきの中</text>
+
+<text x="400" y="450" font-size="17" fill="#D2C6E4" text-anchor="middle">自由に動ける電子がないので、電気はほとんど通らない。</text>
+</svg>

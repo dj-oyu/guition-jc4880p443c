@@ -1,0 +1,9 @@
+{
+ "title": "夜行列車",
+ "about": "夜行列車の窓から流れる景色を、たゆたう振動とともにくり返す作品。",
+ "tool": "robot_draw",
+ "input": {
+  "palette": "navy",
+  "svg": "@p1.svg"
+ }
+}

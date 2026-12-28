@@ -1,0 +1,70 @@
+<svg viewBox="0 0 800 480">
+<defs>
+<radialGradient id="f4" gradientUnits="userSpaceOnUse" cx="404" cy="297" r="240"><stop offset="0" stop-color="#FF6A55" stop-opacity=".18"/><stop offset="1" stop-color="#FF6A55" stop-opacity="0"/></radialGradient>
+</defs>
+
+<rect x="0" y="0" width="800" height="480" fill="url(#deep)"/>
+<circle cx="420" cy="292" r="236" fill="url(#f4)"/>
+
+<g stroke="#3D5288" stroke-width="2.2" fill="none" opacity=".8">
+<path d="M140,212 L244,212"/><path d="M244,212 L348,212"/><path d="M348,212 L452,212"/>
+<path d="M140,292 L244,292"/><path d="M244,292 L348,292"/>
+<path d="M140,372 L244,372"/><path d="M244,372 L348,372"/><path d="M348,372 L452,372"/>
+<path d="M140,212 L140,292"/><path d="M140,292 L140,372"/>
+<path d="M244,212 L244,292"/><path d="M244,292 L244,372"/>
+<path d="M348,212 L348,292"/><path d="M348,292 L348,372"/>
+<path d="M452,212 L452,292"/><path d="M452,372 L452,292"/>
+</g>
+
+<g fill="#3FA9E0" opacity=".8">
+<circle cx="188" cy="207" r="3"/><circle cx="196" cy="217" r="3"/>
+<circle cx="292" cy="207" r="3"/><circle cx="300" cy="217" r="3"/>
+<circle cx="396" cy="207" r="3"/><circle cx="404" cy="217" r="3"/>
+<circle cx="188" cy="287" r="3"/><circle cx="196" cy="297" r="3"/>
+<circle cx="292" cy="287" r="3"/><circle cx="300" cy="297" r="3"/>
+<circle cx="188" cy="367" r="3"/><circle cx="196" cy="377" r="3"/>
+<circle cx="292" cy="367" r="3"/><circle cx="300" cy="377" r="3"/>
+<circle cx="396" cy="367" r="3"/><circle cx="404" cy="377" r="3"/>
+<circle cx="135" cy="252" r="3"/><circle cx="145" cy="252" r="3"/>
+<circle cx="135" cy="332" r="3"/><circle cx="145" cy="332" r="3"/>
+<circle cx="239" cy="252" r="3"/><circle cx="249" cy="252" r="3"/>
+<circle cx="239" cy="332" r="3"/><circle cx="249" cy="332" r="3"/>
+<circle cx="343" cy="252" r="3"/><circle cx="353" cy="252" r="3"/>
+<circle cx="343" cy="332" r="3"/><circle cx="353" cy="332" r="3"/>
+</g>
+
+<g fill="#22315a" stroke="#3D5288" stroke-width="1.6">
+<circle cx="140" cy="212" r="13"/><circle cx="244" cy="212" r="13"/><circle cx="348" cy="212" r="13"/>
+<circle cx="140" cy="292" r="13"/><circle cx="244" cy="292" r="13"/><circle cx="348" cy="292" r="13"/>
+<circle cx="140" cy="372" r="13"/><circle cx="244" cy="372" r="13"/><circle cx="348" cy="372" r="13"/>
+<circle cx="452" cy="212" r="13"/><circle cx="452" cy="372" r="13"/>
+</g>
+
+<g fill="#3b2a44" stroke="#FF6A55" stroke-width="2.2">
+<circle cx="452" cy="292" r="16"/>
+</g>
+<text x="452" y="298" font-size="15" fill="#F8F2FC" text-anchor="middle">B</text>
+
+<circle cx="396" cy="292" r="3" fill="#3FA9E0" opacity=".9"/>
+
+<g fill="#BFE9FF">
+<g><animateMotion dur="6s" repeatCount="indefinite" path="M296,292 L406,292"/><animate attributeName="opacity" dur="6s" values=".9;.9;1;0;0;.9" keyTimes="0;.28;.48;.52;.8;1" repeatCount="indefinite"/><circle r="3.6"/></g>
+</g>
+<circle cx="406" cy="292" r="7" fill="none" stroke="#F0B030" stroke-width="2.4" stroke-dasharray="4 3">
+<animate attributeName="cx" values="406;406;296;296;406" keyTimes="0;.5;.58;.92;1" dur="6s" repeatCount="indefinite"/>
+<animate attributeName="opacity" values=".95;.95;0;.6;.95" keyTimes="0;.5;.56;.62;1" dur="6s" repeatCount="indefinite"/>
+</circle>
+
+<text x="52" y="56" font-size="16" fill="#FFB7D5">p形の半導体</text>
+<text x="52" y="96" font-size="30" fill="#F8F2FC">ホウ素は、電子が1つ足りない</text>
+
+<g stroke="#F0B030" stroke-width="1.4" fill="none" opacity=".8">
+<path d="M556,336 L478,314 L432,300"/>
+</g>
+<text x="560" y="344" font-size="16" fill="#F0B030">となりに入ると、穴が移る</text>
+<text x="560" y="206" font-size="16" fill="#A99CC4">共有の電子</text>
+<text x="560" y="252" font-size="16" fill="#A99CC4">あいた穴＝正孔</text>
+<g fill="none" stroke="#F0B030" stroke-width="1.8"><circle cx="546" cy="246" r="5"/></g>
+
+<text x="400" y="450" font-size="17" fill="#D2C6E4" text-anchor="middle">足りない穴を正孔と呼ぶ。正孔が動き、電気が通る。</text>
+</svg>

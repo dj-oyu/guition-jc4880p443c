@@ -1,0 +1,50 @@
+{
+  "title": "LED が光るまで",
+  "about": "純粋なケイ素から始まり、n形とp形を貼り合わせ、電圧をかけて、電子が正孔に落ち込む瞬間に光子が出るまでの流れを、8枚のスライドでゆっくり見せる作品。",
+  "tool": "robot_slides",
+  "input": {
+    "palette": "navy",
+    "pages": [
+      {
+        "name": "title",
+        "svg": "@p1.svg",
+        "seconds": 12
+      },
+      {
+        "name": "si",
+        "svg": "@p2.svg",
+        "seconds": 11
+      },
+      {
+        "name": "n-type",
+        "svg": "@p3.svg",
+        "seconds": 12
+      },
+      {
+        "name": "p-type",
+        "svg": "@p4.svg",
+        "seconds": 12
+      },
+      {
+        "name": "junction",
+        "svg": "@p5.svg",
+        "seconds": 12
+      },
+      {
+        "name": "bias",
+        "svg": "@p6.svg",
+        "seconds": 13
+      },
+      {
+        "name": "recombine",
+        "svg": "@p7.svg",
+        "seconds": 14
+      },
+      {
+        "name": "colors",
+        "svg": "@p8.svg",
+        "seconds": 14
+      }
+    ]
+  }
+}
